@@ -18,6 +18,7 @@
     "googleapis": "^153.0.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.0.0",
+    "morgan": "^1.10.1",
     "multer": "^2.0.1",
     "nodemailer": "^7.0.5",
     "pdfkit": "^0.17.1"
