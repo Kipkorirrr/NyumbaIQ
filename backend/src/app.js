@@ -18,26 +18,31 @@ import tenantsRoutes from "./routes/tenantsRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import caretakerRoutes from "./routes/caretakerRoutes.js";
 import maintenanceRequestRoutes from "./routes/MaintenanceRequestRoutes.js";
-import mpesaCallbackRoutes from "./routes/mpesaRoutes.js";        // STK Push callback
-import receiptRoutes from "./routes/receiptRoutes.js";           // Tenant receipts
+import mpesaCallbackRoutes from "./routes/mpesaRoutes.js";
+import receiptRoutes from "./routes/receiptRoutes.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Load .env file from ../.env
 dotenv.config({ path: path.join(__dirname, "..", ".env") });
 
 const app = express();
 
-// Middleware
-app.use(cors());
-app.use(express.json());
+// 🛡️ Secure CORS: Allow frontend origin
+app.use(cors({
+  origin: "https://rent-track-app.netlify.app",
+  credentials: true
+}));
+
+app.use(express.json({ limit: "10mb" }));
 app.use(morgan("dev"));
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
-// Public / Auth
+// 🔐 Public + Auth Routes
 app.use("/api/auth", authRoutes);
 
-// Application routes
+// 🧩 Application Feature Routes
 app.use("/api/users", userRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/notices", noticeRoutes);
@@ -50,28 +55,23 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/admin/notices", noticeRoutes);
 app.use("/api/caretaker", caretakerRoutes);
 app.use("/api/maintenance", maintenanceRequestRoutes);
-
-// M-Pesa callback endpoint
 app.use("/api/mpesa", mpesaCallbackRoutes);
-
-// Receipts endpoint
 app.use("/api/receipts", receiptRoutes);
 
-// Health check
+// ✅ Health Check
 app.get("/", (req, res) => {
   res.send("API is running 🚀");
 });
 
-// Global error handler
+// 🔧 Global Error Handler
 app.use((err, req, res, next) => {
   console.error(err.stack);
   res.status(500).json({ message: "Server Error" });
 });
 
-// Start server
+// 🚀 Start Server
 const PORT = process.env.PORT || 5000;
-const MONGODB_URI =
-  process.env.MONGODB_URI || "mongodb://localhost:27017/renttrack";
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/renttrack";
 
 mongoose
   .connect(MONGODB_URI)
