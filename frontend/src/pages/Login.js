@@ -1,5 +1,15 @@
 import React, { useState } from "react";
-import { Box, Button, TextField, Typography, Alert, Paper, Grid, InputAdornment, IconButton } from "@mui/material";
+import {
+  Box,
+  Button,
+  TextField,
+  Typography,
+  Alert,
+  Paper,
+  Grid,
+  InputAdornment,
+  IconButton
+} from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import axios from "axios";
@@ -14,13 +24,17 @@ const Login = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleChange = e => setForm({ ...form, [e.target.name]: e.target.value });
+  const handleChange = (e) =>
+    setForm({ ...form, [e.target.name]: e.target.value });
 
-  const handleSubmit = async e => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage({ type: "", text: "" });
     try {
-      const res = await axios.post(`${process.env.REACT_APP_API_URL}/api/auth/login`, form);
+      const res = await axios.post(
+        `${process.env.REACT_APP_API_URL}/api/auth/login`,
+        form
+      );
       login(res.data.user, res.data.token);
       switch (res.data.user.role) {
         case "admin":
@@ -38,7 +52,8 @@ const Login = () => {
     } catch (err) {
       setMessage({
         type: "error",
-        text: err.response?.data?.message || "Login failed. Check credentials."
+        text:
+          err.response?.data?.message || "Login failed. Check credentials."
       });
     }
   };
@@ -50,7 +65,9 @@ const Login = () => {
           Sign In
         </Typography>
         {message.text && (
-          <Alert severity={message.type} sx={{ mb: 2 }}>{message.text}</Alert>
+          <Alert severity={message.type} sx={{ mb: 2 }}>
+            {message.text}
+          </Alert>
         )}
         <form onSubmit={handleSubmit}>
           <Grid container spacing={3}>
