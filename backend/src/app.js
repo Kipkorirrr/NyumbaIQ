@@ -30,8 +30,13 @@ dotenv.config({ path: path.join(__dirname, "..", ".env") });
 const app = express();
 
 // 🛡️ Secure CORS: Allow frontend origin
+const allowedOrigins = [
+  "http://localhost:3000",
+  "https://rent-track-app.netlify.app"
+];
+
 app.use(cors({
-  origin: "https://rent-track-app.netlify.app",
+  origin: allowedOrigins,
   credentials: true
 }));
 
