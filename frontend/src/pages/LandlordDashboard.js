@@ -112,6 +112,7 @@ export default function LandlordDashboard() {
   const [payments, setPayments] = useState([]);
   const [pendingApprovals, setPendingApprovals] = useState([]);
   const [paymentConfig, setPaymentConfig] = useState(emptyPaymentConfig);
+  const [paymentOrganizationName, setPaymentOrganizationName] = useState("");
   const [paymentSettingsOpen, setPaymentSettingsOpen] = useState(false);
   const [paymentSettingsSaving, setPaymentSettingsSaving] = useState(false);
   const [reviewTarget, setReviewTarget] = useState(null);
@@ -172,8 +173,10 @@ export default function LandlordDashboard() {
     else failed.push("notices");
     if (requests[8].status === "fulfilled") setPendingApprovals(Array.isArray(requests[8].value.data) ? requests[8].value.data : []);
     else failed.push("payment approvals");
-    if (requests[9].status === "fulfilled") setPaymentConfig(requests[9].value.data.paymentConfig || emptyPaymentConfig);
-    else failed.push("payment settings");
+    if (requests[9].status === "fulfilled") {
+      setPaymentConfig(requests[9].value.data.paymentConfig || emptyPaymentConfig);
+      setPaymentOrganizationName(requests[9].value.data.organizationName || "");
+    } else failed.push("payment settings");
     if (failed.length) setLoadError(`Some workspace data could not be loaded: ${failed.join(", ")}.`);
     setLoading(false);
     setRefreshing(false);
@@ -881,7 +884,7 @@ export default function LandlordDashboard() {
         onClose={() => setReceiptPayment(null)}
         payment={receiptPayment}
         paymentConfig={paymentConfig}
-        organizationName={user?.organizationName}
+        organizationName={paymentOrganizationName || user?.organizationName}
       />
     </Box>
   );

@@ -397,10 +397,13 @@ router.get("/config", authenticate, async (req, res) => {
 });
 
 router.patch("/config", authenticate, async (req, res) => {
-  if (!["ORG_OWNER", "LANDLORD", "admin", "ADMIN"].includes(req.user.role)) {
+  if (!["ORG_OWNER", "LANDLORD"].includes(String(req.user.role || "").toUpperCase())) {
     return res.status(403).json({ error: "Only landlords can update payment settings" });
   }
   const config = req.body?.paymentConfig || req.body || {};
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return res.status(400).json({ error: "paymentConfig must be an object" });
+  }
   const allowedChannels = ["MPESA_PAYBILL", "MPESA_TILL", "MPESA_PHONE", "BANK_TRANSFER"];
   if (config.channel !== undefined && !allowedChannels.includes(config.channel)) {
     return res.status(400).json({ error: "Unsupported payment channel" });
@@ -440,7 +443,7 @@ router.patch("/config", authenticate, async (req, res) => {
 
 router.patch("/:id/review", authenticate, async (req, res) => {
   const role = String(req.user.role || "").toUpperCase();
-  const isLandlord = ["ORG_OWNER", "LANDLORD", "ADMIN"].includes(role);
+  const isLandlord = ["ORG_OWNER", "LANDLORD"].includes(role);
   const isCaretaker = role === "CARETAKER";
   if (!isLandlord && !isCaretaker) {
     return res.status(403).json({ error: "Only landlords or permitted caretakers can review payments" });

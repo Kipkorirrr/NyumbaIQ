@@ -51,6 +51,7 @@ export default function CaretakersDashboard() {
   const [payments, setPayments] = useState([]);
   const [pendingApprovals, setPendingApprovals] = useState([]);
   const [paymentConfig, setPaymentConfig] = useState(emptyPaymentConfig);
+  const [paymentOrganizationName, setPaymentOrganizationName] = useState("");
   const [reviewTarget, setReviewTarget] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [reviewingPayment, setReviewingPayment] = useState("");
@@ -79,7 +80,6 @@ export default function CaretakersDashboard() {
       api.get("/caretaker/properties"),
       api.get("/caretaker/maintenance-requests"),
       api.get("/notices"),
-      api.get("/payments?month=ALL&status=PENDING_APPROVAL"),
       api.get("/payments/config")
     ]);
 
@@ -111,10 +111,22 @@ export default function CaretakersDashboard() {
     } else failures.push("maintenance requests");
     if (results[4].status === "fulfilled") setNotices(Array.isArray(results[4].value.data) ? results[4].value.data : []);
     else failures.push("notices");
-    if (results[5].status === "fulfilled") setPendingApprovals(Array.isArray(results[5].value.data) ? results[5].value.data : []);
-    else failures.push("payment approvals");
-    if (results[6].status === "fulfilled") setPaymentConfig(results[6].value.data.paymentConfig || emptyPaymentConfig);
-    else failures.push("payment settings");
+    if (results[5].status === "fulfilled") {
+      const configResponse = results[5].value.data;
+      const nextPaymentConfig = configResponse.paymentConfig || emptyPaymentConfig;
+      setPaymentConfig(nextPaymentConfig);
+      setPaymentOrganizationName(configResponse.organizationName || "");
+      if (nextPaymentConfig.caretakerCanApprovePayments) {
+        try {
+          const approvalResponse = await api.get("/payments?month=ALL&status=PENDING_APPROVAL");
+          setPendingApprovals(Array.isArray(approvalResponse.data) ? approvalResponse.data : []);
+        } catch {
+          failures.push("payment approvals");
+        }
+      } else {
+        setPendingApprovals([]);
+      }
+    } else failures.push("payment settings");
     if (failures.length) setError(`Could not load ${failures.join(", ")}.`);
     setLoading(false);
   }, [month, user]);
@@ -467,6 +479,7 @@ export default function CaretakersDashboard() {
         onClose={() => setReceiptPayment(null)}
         payment={receiptPayment}
         paymentConfig={paymentConfig}
+        organizationName={paymentOrganizationName}
       />
     </Box>
   );

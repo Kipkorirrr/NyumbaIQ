@@ -14,10 +14,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControl,
-  InputLabel,
   MenuItem,
-  Select,
   styled,
   Tab,
   Tabs,
@@ -112,6 +109,7 @@ export default function TenantsDashboard() {
   const [receiptError, setReceiptError] = useState("");
   const [payments, setPayments] = useState([]);
   const [paymentConfig, setPaymentConfig] = useState({});
+  const [paymentOrganizationName, setPaymentOrganizationName] = useState("");
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentTab, setPaymentTab] = useState(0);
   const [billingMonth, setBillingMonth] = useState(new Date().toISOString().slice(0, 7));
@@ -184,7 +182,10 @@ export default function TenantsDashboard() {
       api.get("/payments?month=ALL")
     ]).then(results => {
       if (!active) return;
-      if (results[0].status === "fulfilled") setPaymentConfig(results[0].value.data.paymentConfig || {});
+      if (results[0].status === "fulfilled") {
+        setPaymentConfig(results[0].value.data.paymentConfig || {});
+        setPaymentOrganizationName(results[0].value.data.organizationName || "");
+      }
       if (results[1].status === "fulfilled") setPayments(Array.isArray(results[1].value.data) ? results[1].value.data : []);
       if (results.some(result => result.status === "rejected")) {
         setPaymentError("Some payment details could not be loaded.");
@@ -527,7 +528,7 @@ export default function TenantsDashboard() {
         onClose={() => setReceiptPayment(null)}
         payment={receiptPayment}
         paymentConfig={paymentConfig}
-        organizationName={profile.propertyName}
+        organizationName={paymentOrganizationName || profile.propertyName}
       />
     </PageWrapper>
   );

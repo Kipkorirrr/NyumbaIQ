@@ -1,8 +1,10 @@
 # Environment credentials and local dependency trees
 .env
 .env.*
+!.env.example
 backend/.env
 backend/.env.*
+!backend/.env.example
 backend/node_modules/
 frontend/node_modules/
 
