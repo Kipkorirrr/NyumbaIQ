@@ -54,7 +54,7 @@ export default function Profile() {
     <Box
       sx={{
         minHeight: "100vh",
-        backgroundColor: "#f4f6f8",
+        backgroundColor: "background.default",
         py: 4,
       }}
     >
@@ -76,17 +76,17 @@ export default function Profile() {
           </Typography>
           <Divider sx={{ mb: 2 }} />
           <Grid container spacing={2} sx={{ mb: 3 }}>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>Email:</strong> {profile.email}
               </Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>Phone:</strong> {profile.phone}
               </Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>ID Number:</strong> {profile.idNumber}
               </Typography>
@@ -99,28 +99,28 @@ export default function Profile() {
           </Typography>
           <Divider sx={{ mb: 2 }} />
           <Grid container spacing={2}>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>Property:</strong> {profile.propertyName}
               </Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>Unit:</strong> {profile.unitNumber} (
                 {profile.unitType})
               </Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>Lease Period:</strong> {profile.leasePeriod} months
               </Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>Rent Amount:</strong> KES {profile.rentAmount}
               </Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography>
                 <strong>Payment Status:</strong> {profile.paymentStatus}
               </Typography>

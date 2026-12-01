@@ -5,33 +5,43 @@ import Property from "../models/Property.js";
 import Notice from "../models/Notice.js";
 import Tenant from "../models/Tenant.js";
 import Maintenance from "../models/MaintenanceRequest.js";
+import Unit from "../models/Unit.js";
 import { authenticate } from "../middleware/auth.js";
 
 const router = express.Router();
 
 // 🛠️ Helper: get property IDs managed by this caretaker
 async function getCaretakerPropertyIds(userId) {
-  const props = await Property.find({ caretaker: userId }).select("_id");
+  const caretaker = await User.findById(userId).select("propertyIds property");
+  const configuredPropertyIds = caretaker?.propertyIds?.length
+    ? caretaker.propertyIds
+    : [caretaker?.property].filter(Boolean);
+  const props = await Property.find({
+    $or: [{ caretaker: userId }, { _id: { $in: configuredPropertyIds } }]
+  }).select("_id");
   return props.map(p => p._id.toString());
 }
 
 // 📊 Dashboard stats
 router.get("/stats", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
-    const { month } = req.query;
+    const month = String(req.query.month || new Date().toISOString().slice(0, 7));
+    if (month !== "ALL" && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      return res.status(400).json({ error: "month must use YYYY-MM format or be ALL" });
+    }
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
 
     const totalTenants = await User.countDocuments({
-      role: "tenant",
+      role: { $in: ["tenant", "TENANT"] },
       property: { $in: propertyIds }
     });
 
     const totalProperties = propertyIds.length;
 
     const paymentFilter = { property: { $in: propertyIds }, status: "completed" };
-    if (month) paymentFilter.month = month;
+    if (month !== "ALL") paymentFilter.month = month;
 
     const totalPayments = await Payment.countDocuments(paymentFilter);
 
@@ -49,13 +59,16 @@ router.get("/stats", authenticate, async (req, res) => {
 
 // 💳 Payments
 router.get("/payments", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
-    const { month } = req.query;
+    const month = String(req.query.month || new Date().toISOString().slice(0, 7));
+    if (month !== "ALL" && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      return res.status(400).json({ error: "month must use YYYY-MM format or be ALL" });
+    }
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
     const filter = { property: { $in: propertyIds } };
-    if (month) filter.month = month;
+    if (month !== "ALL") filter.month = month;
 
     const payments = await Payment.find(filter)
       .populate("tenant property unit")
@@ -69,7 +82,7 @@ router.get("/payments", authenticate, async (req, res) => {
 
 // 🏘️ Properties
 router.get("/properties", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const properties = await Property.find({ caretaker: req.user._id });
@@ -81,14 +94,14 @@ router.get("/properties", authenticate, async (req, res) => {
 
 // 📥 Tenants
 router.get("/tenants", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
     const tenants = await Tenant.find({ propertyId: { $in: propertyIds } })
       .populate("unitId", "number")
       .populate("propertyId", "name")
-      .select("name email phone unitId propertyId")
+      .select("name email phone unitId propertyId user")
       .sort({ name: 1 });
 
     res.json(tenants);
@@ -98,7 +111,7 @@ router.get("/tenants", authenticate, async (req, res) => {
 });
 
 router.patch("/tenants/:id", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
@@ -118,7 +131,7 @@ router.patch("/tenants/:id", authenticate, async (req, res) => {
 });
 
 router.delete("/tenants/:id", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
@@ -137,7 +150,7 @@ router.delete("/tenants/:id", authenticate, async (req, res) => {
 
 // 📣 Notices
 router.post("/notices", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   const { content, propertyId } = req.body;
   if (!content || !propertyId) return res.status(400).json({ error: "Content and property required" });
@@ -160,7 +173,7 @@ router.post("/notices", authenticate, async (req, res) => {
 });
 
 router.get("/notices", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
@@ -176,7 +189,7 @@ router.get("/notices", authenticate, async (req, res) => {
 
 // 📦 Vacate notices
 router.get("/vacate-notices", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
@@ -203,8 +216,42 @@ router.get("/vacate-notices", authenticate, async (req, res) => {
 });
 
 // 🛠️ Maintenance
+router.post("/maintenance-requests", authenticate, async (req, res) => {
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
+
+  const { tenantId, propertyId, unitId, description } = req.body;
+  if (!tenantId || !propertyId || !unitId || !description?.trim()) {
+    return res.status(400).json({ error: "Tenant, property, unit, and description are required" });
+  }
+
+  try {
+    const propertyIds = await getCaretakerPropertyIds(req.user._id);
+    if (!propertyIds.includes(String(propertyId))) {
+      return res.status(403).json({ error: "Maintenance request outside assigned properties" });
+    }
+
+    const unit = await Unit.findOne({ _id: unitId, property: propertyId });
+    if (!unit) return res.status(400).json({ error: "Unit does not belong to the selected property" });
+
+    const tenant = await Tenant.findOne({ user: tenantId, propertyId, unitId });
+    if (!tenant) return res.status(400).json({ error: "Tenant is not assigned to the selected unit" });
+
+    const request = await Maintenance.create({
+      tenant: tenantId,
+      unit: unitId,
+      property: propertyId,
+      organizationId: req.user.organizationId,
+      description: description.trim()
+    });
+
+    res.status(201).json(request);
+  } catch (error) {
+    res.status(500).json({ error: "Error logging maintenance request" });
+  }
+});
+
 router.get("/maintenance-requests", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const propertyIds = await getCaretakerPropertyIds(req.user._id);
@@ -221,7 +268,7 @@ router.get("/maintenance-requests", authenticate, async (req, res) => {
 });
 
 router.patch("/maintenance-requests/:id", authenticate, async (req, res) => {
-  if (req.user.role !== "caretaker") return res.status(403).json({ error: "Forbidden" });
+  if (!["caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const request = await Maintenance.findById(req.params.id);
@@ -243,7 +290,7 @@ router.patch("/maintenance-requests/:id", authenticate, async (req, res) => {
   }
 });
 router.get("/properties", authenticate, async (req, res) => {
-  if (req.user.role !== "admin") return res.status(403).json({ error: "Forbidden" });
+  if (!["admin", "ORG_OWNER", "SUPER_ADMIN"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const properties = await Property.find().select("_id name");
@@ -253,11 +300,15 @@ router.get("/properties", authenticate, async (req, res) => {
   }
 });
 router.get("/units", authenticate, async (req, res) => {
-  if (req.user.role !== "admin") return res.status(403).json({ error: "Forbidden" });
+  if (!["admin", "ORG_OWNER", "SUPER_ADMIN", "caretaker", "CARETAKER"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
 
   try {
     const { property } = req.query;
-    const query = property ? { property: property } : {};
+    let query = property ? { property } : {};
+    if (["caretaker", "CARETAKER"].includes(req.user.role)) {
+      const propertyIds = await getCaretakerPropertyIds(req.user._id);
+      query.property = property ? property : { $in: propertyIds };
+    }
     const units = await Unit.find(query).select("_id number type");
     res.json(units);
   } catch (error) {

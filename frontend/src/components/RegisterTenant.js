@@ -188,7 +188,7 @@ export default function RegisterTenant() {
 
         <form onSubmit={handleSubmit}>
           <Grid container spacing={3}>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="name"
                 label="Full Name"
@@ -199,7 +199,7 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="email"
                 label="Email"
@@ -210,7 +210,7 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="phone"
                 label="Phone"
@@ -221,7 +221,7 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="idNumber"
                 label="ID Number"
@@ -232,7 +232,7 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="password"
                 label="Password"
@@ -244,7 +244,7 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="confirmPassword"
                 label="Confirm Password"
@@ -256,11 +256,11 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               {renderPropertyField()}
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 select
                 name="unitId"
@@ -283,7 +283,7 @@ export default function RegisterTenant() {
               </TextField>
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 select
                 name="unitType"
@@ -301,7 +301,7 @@ export default function RegisterTenant() {
               </TextField>
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="leasePeriod"
                 label="Lease Period (months)"
@@ -312,7 +312,7 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="rentAmount"
                 label="Rent Amount (KES)"
@@ -324,7 +324,7 @@ export default function RegisterTenant() {
               />
             </Grid>
 
-            <Grid item xs={12}>
+            <Grid size={{ xs: 12 }}>
               <Button
                 type="submit"
                 variant="contained"

@@ -29,7 +29,7 @@ export default function VacateNotices() {
       ) : (
         <Grid container spacing={3}>
           {tenants.map((t) => (
-            <Grid item xs={12} md={6} key={t.tenantId}>
+            <Grid size={{ xs: 12, md: 6 }} key={t.tenantId}>
               <Paper elevation={3} sx={{ p: 3, borderRadius: 3 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
                   <Avatar>{t.name?.[0]?.toUpperCase() || "T"}</Avatar>

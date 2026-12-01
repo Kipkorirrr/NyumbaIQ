@@ -73,7 +73,7 @@ const RegisterCaretaker = () => {
         )}
         <form onSubmit={handleSubmit}>
           <Grid container spacing={3}>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="name"
                 label="Full Name"
@@ -83,7 +83,7 @@ const RegisterCaretaker = () => {
                 fullWidth
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="email"
                 label="Email"
@@ -93,7 +93,7 @@ const RegisterCaretaker = () => {
                 fullWidth
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="phone"
                 label="Phone"
@@ -103,7 +103,7 @@ const RegisterCaretaker = () => {
                 fullWidth
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 select
                 name="propertyId"
@@ -123,7 +123,7 @@ const RegisterCaretaker = () => {
                 ))}
               </TextField>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="password"
                 label="Password"
@@ -134,7 +134,7 @@ const RegisterCaretaker = () => {
                 fullWidth
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 name="confirmPassword"
                 label="Confirm Password"
@@ -145,7 +145,7 @@ const RegisterCaretaker = () => {
                 fullWidth
               />
             </Grid>
-            <Grid item xs={12}>
+            <Grid size={{ xs: 12 }}>
               <Button type="submit" variant="contained" color="primary" fullWidth sx={{ py: 1.2, fontWeight: 600, mt: 2 }}>
                 Register Caretaker
               </Button>

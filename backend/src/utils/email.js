@@ -26,13 +26,13 @@ export const sendReceiptEmail = async (tenant, payment, pdfBuffer) => {
   });
 
   const mailOptions = {
-    from: `"RentTrack Receipts" <${process.env.GMAIL_SENDER}>`,
+    from: `"NyumbaIQ Receipts" <${process.env.GMAIL_SENDER}>`,
     to: tenant.email,
     subject: "Your Rent Receipt",
     html: `
       <p>Hi ${tenant.name},</p>
       <p>Thank you for your payment for ${payment.month}. Your receipt is attached as a PDF.</p>
-      <p>Regards,<br/>RentTrack Team</p>
+      <p>Regards,<br/>NyumbaIQ Team</p>
     `,
     attachments: [{
       filename: `Receipt-${payment._id}.pdf`,

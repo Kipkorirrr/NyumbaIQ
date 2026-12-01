@@ -26,11 +26,12 @@ import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import api from "../../api";
 import { useAuth } from "../../context/AuthContext";
+import { normalizePortalRole } from "../../utils/portal";
 
 export default function TenantList() {
   const { user } = useAuth();
-  const role = user?.role;
-  const isAdmin = role === "admin";
+  const role = normalizePortalRole(user?.role);
+  const isAdmin = role === "ORG_OWNER" || role === "SUPER_ADMIN";
   const basePath = isAdmin ? "/admin/tenants" : "/caretaker/tenants";
   const propertyPath = isAdmin ? "/admin/properties" : "/caretaker/properties";
   const unitPath = isAdmin ? "/admin/units" : "/caretaker/units";

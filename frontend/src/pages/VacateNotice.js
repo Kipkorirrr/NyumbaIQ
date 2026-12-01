@@ -43,7 +43,7 @@ export default function VacateNotice() {
       <Button
         startIcon={<ArrowBackIcon />}
         onClick={() => navigate("/tenant")}
-        sx={{ mb: 2, color: "#000" }}
+        sx={{ mb: 2, color: "text.primary" }}
       >
         Back to Dashboard
       </Button>

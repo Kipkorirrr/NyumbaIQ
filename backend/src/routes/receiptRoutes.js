@@ -3,13 +3,14 @@ import { authenticate } from "../middleware/auth.js";
 import { Payment } from "../models/Payment.js";
 import Tenant from "../models/Tenant.js";
 import { generateReceiptPDF } from "../utils/receipt.js";
+import { requirePermission } from "../middleware/rbac.js";
 
 const router = express.Router();
 
 // GET /api/receipts — return all completed payments for the tenant
-router.get("/", authenticate, async (req, res) => {
+router.get("/", authenticate, requirePermission("receipt:read:self"), async (req, res) => {
   try {
-    if (req.user.role !== "tenant") {
+    if (!["tenant", "TENANT"].includes(req.user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
@@ -20,7 +21,11 @@ router.get("/", authenticate, async (req, res) => {
       .sort({ createdAt: -1 })
       .select("-__v");
 
-    res.json(receipts);
+    res.json(receipts.map((receipt) => ({
+      ...receipt.toObject(),
+      mpesaReceiptNumber: receipt.mpesaReceiptNumber || receipt.receiptUrl || null,
+      receiptVerificationHash: receipt.receiptVerificationHash || null
+    })));
   } catch (err) {
     console.error("Error fetching receipts:", err);
     res.status(500).json({ error: "Could not fetch receipts" });
@@ -30,7 +35,7 @@ router.get("/", authenticate, async (req, res) => {
 // GET /api/receipts/:id/pdf — generate and stream a single receipt PDF
 router.get("/:id/pdf", authenticate, async (req, res) => {
   try {
-    if (req.user.role !== "tenant") {
+    if (!["tenant", "TENANT"].includes(req.user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 

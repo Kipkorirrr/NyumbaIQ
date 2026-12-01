@@ -3,6 +3,7 @@ import {
   Box, Typography, Paper, Chip, Button,
   Grid, Avatar, Divider
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import api from "../../api.js";
 import { useAuth } from "../../context/AuthContext";
 
@@ -22,7 +23,10 @@ export default function MaintenanceList() {
 
   useEffect(() => {
     api.get(listEndpoint)
-      .then(res => setRequests(res.data || []))
+      .then(res => {
+        const data = res.data;
+        setRequests(Array.isArray(data) ? data : Array.isArray(data?.requests) ? data.requests : []);
+      })
       .catch(() => setRequests([]));
   }, [listEndpoint]);
 
@@ -58,7 +62,7 @@ export default function MaintenanceList() {
       ) : (
         <Grid container spacing={3}>
           {requests.map((r) => (
-            <Grid item xs={12} md={6} key={r._id}>
+            <Grid size={{ xs: 12, md: 6 }} key={r._id}>
               <Paper elevation={3} sx={{ p: 3, borderRadius: 3 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
                   <Avatar>{r.tenant?.name?.[0] || "?"}</Avatar>
@@ -82,15 +86,16 @@ export default function MaintenanceList() {
                 {r.photos?.length > 0 && (
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 2 }}>
                     {r.photos.map((img, i) => (
-                      <img
+                      <Box
+                        component="img"
                         key={i}
                         src={`/${img}`}
                         alt="evidence"
                         width={100}
-                        style={{
-                          borderRadius: 4,
-                          boxShadow: "0 2px 6px rgba(0,0,0,0.15)"
-                        }}
+                        sx={theme => ({
+                          borderRadius: "4px",
+                          boxShadow: `0 2px 6px ${alpha(theme.palette.common.black, 0.15)}`
+                        })}
                       />
                     ))}
                   </Box>

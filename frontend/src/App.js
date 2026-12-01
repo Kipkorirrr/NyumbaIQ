@@ -1,16 +1,22 @@
 import React from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
-import { AuthProvider } from "./context/AuthContext";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
-
+import AppShell from "./components/AppShell";
+import NotFound from "./pages/NotFound";
+import PublicHome from "./pages/PublicHome";
 import Login from "./pages/Login";
-import AdminDashboard from "./pages/AdminDashboard";
+import RegisterLandlord from "./pages/RegisterLandlord";
+import LandlordDashboard from "./pages/LandlordDashboard";
+import LandlordOperations from "./pages/LandlordOperations";
+import SuperAdminDashboard from "./pages/SuperAdminDashboard";
+import SuperAdminOrganizations from "./pages/SuperAdminOrganizations";
 import CaretakersDashboard from "./pages/CaretakersDashboard";
+import CaretakerOperations from "./pages/CaretakerOperations";
 import TenantsDashboard from "./pages/TenantsDashboard";
 import RegisterCaretaker from "./pages/RegisterCaretaker";
 import RegisterTenant from "./pages/RegisterTenant";
 import TenantList from "./components/Tenants/TenantList";
-// 🧾 Tenant feature pages
 import Payments from "./pages/Payments";
 import Receipts from "./pages/Receipts";
 import MakePayment from "./pages/MakePayment";
@@ -20,164 +26,58 @@ import VacateNotice from "./pages/VacateNotice";
 import Profile from "./pages/Profile";
 import VacateNotices from "./pages/VacateNotices";
 import MaintenanceList from "./components/Maintenance/MaintenanceList";
-
-// 🆕 Receipt preview after payment
 import PaymentSuccess from "./pages/PaymentSuccess";
+import { getPortalPath } from "./utils/portal";
 
-const App = () => (
-  <AuthProvider>
-    <Routes>
-      {/* Public */}
-      <Route path="/login" element={<Login />} />
-
-      {/* Admin */}
-      <Route
-        path="/admin"
-        element={
-          <ProtectedRoute allowedRoles={["admin"]}>
-            <AdminDashboard />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Caretaker */}
-      <Route
-        path="/caretaker"
-        element={
-          <ProtectedRoute allowedRoles={["caretaker"]}>
-            <CaretakersDashboard />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Tenant */}
-      <Route
-        path="/tenant"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <TenantsDashboard />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Tenant feature routes */}
-      <Route
-        path="/payments"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <Payments />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/receipts"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <Receipts />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/make-payment"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <MakePayment />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/maintenance-request"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <MaintenanceRequest />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/notices"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <Notices />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/vacate-notice"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <VacateNotice />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/profile"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <Profile />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* 🆕 Payment success route */}
-      <Route
-        path="/payment-success"
-        element={
-          <ProtectedRoute allowedRoles={["tenant"]}>
-            <PaymentSuccess />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Admin/Caretaker: view vacate notices */}
-      <Route
-        path="/vacate-notices"
-        element={
-          <ProtectedRoute allowedRoles={["admin", "caretaker"]}>
-            <VacateNotices />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Admin/Caretaker: view maintenance requests */}
-      <Route
-        path="/maintenance-requests"
-        element={
-          <ProtectedRoute allowedRoles={["admin", "caretaker"]}>
-            <MaintenanceList />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Admin/Caretaker: register flows & tenant list */}
-      <Route
-        path="/register-caretaker"
-        element={
-          <ProtectedRoute allowedRoles={["admin"]}>
-            <RegisterCaretaker />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/register-tenant"
-        element={
-          <ProtectedRoute allowedRoles={["admin", "caretaker"]}>
-            <RegisterTenant />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/tenants"
-        element={
-          <ProtectedRoute allowedRoles={["admin", "caretaker"]}>
-            <TenantList />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Redirect everything else to login */}
-      <Route path="*" element={<Navigate to="/login" replace />} />
-    </Routes>
-  </AuthProvider>
+const guarded = (roles, page) => (
+  <ProtectedRoute allowedRoles={roles}>{page}</ProtectedRoute>
 );
 
-export default App;
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppShell>
+        <Routes>
+          <Route path="/" element={<PublicHome />} />
+          <Route path="/explore" element={<PublicHome />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register-landlord" element={<RegisterLandlord />} />
+
+          <Route path="/portal/admin" element={guarded(["SUPER_ADMIN"], <SuperAdminDashboard />)} />
+          <Route path="/portal/admin/organizations" element={guarded(["SUPER_ADMIN"], <SuperAdminOrganizations />)} />
+          <Route path="/portal/landlord" element={guarded(["ORG_OWNER"], <LandlordDashboard />)} />
+          <Route path="/portal/landlord/:section" element={guarded(["ORG_OWNER"], <LandlordOperations />)} />
+          <Route path="/portal/caretaker" element={guarded(["CARETAKER"], <CaretakersDashboard />)} />
+          <Route path="/portal/caretaker/:section" element={guarded(["CARETAKER"], <CaretakerOperations />)} />
+          <Route path="/portal/tenant" element={guarded(["TENANT"], <TenantsDashboard />)} />
+
+          <Route path="/admin" element={<PortalRedirect />} />
+          <Route path="/dashboard" element={<PortalRedirect />} />
+          <Route path="/landlord" element={<Navigate to="/portal/landlord" replace />} />
+          <Route path="/caretaker" element={<Navigate to="/portal/caretaker" replace />} />
+          <Route path="/tenant" element={<Navigate to="/portal/tenant" replace />} />
+          <Route path="/payments" element={guarded(["tenant", "TENANT"], <Payments />)} />
+          <Route path="/receipts" element={guarded(["tenant", "TENANT"], <Receipts />)} />
+          <Route path="/make-payment" element={guarded(["tenant", "TENANT"], <MakePayment />)} />
+          <Route path="/maintenance-request" element={guarded(["tenant", "TENANT"], <MaintenanceRequest />)} />
+          <Route path="/notices" element={guarded(["tenant", "TENANT"], <Notices />)} />
+          <Route path="/vacate-notice" element={guarded(["tenant", "TENANT"], <VacateNotice />)} />
+          <Route path="/profile" element={guarded(["tenant", "TENANT"], <Profile />)} />
+          <Route path="/payment-success" element={guarded(["tenant", "TENANT"], <PaymentSuccess />)} />
+          <Route path="/vacate-notices" element={guarded(["admin", "caretaker", "ORG_OWNER", "CARETAKER", "SUPER_ADMIN"], <VacateNotices />)} />
+          <Route path="/maintenance-requests" element={guarded(["admin", "caretaker", "ORG_OWNER", "CARETAKER", "SUPER_ADMIN"], <MaintenanceList />)} />
+          <Route path="/register-caretaker" element={guarded(["admin", "ORG_OWNER", "SUPER_ADMIN"], <RegisterCaretaker />)} />
+          <Route path="/register-tenant" element={guarded(["admin", "caretaker", "ORG_OWNER", "CARETAKER"], <RegisterTenant />)} />
+          <Route path="/tenants" element={guarded(["admin", "caretaker", "ORG_OWNER", "CARETAKER", "SUPER_ADMIN"], <TenantList />)} />
+          <Route path="/unauthorized" element={<PortalRedirect />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </AppShell>
+    </AuthProvider>
+  );
+}
+
+function PortalRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={getPortalPath(user?.role) || "/login"} replace />;
+}

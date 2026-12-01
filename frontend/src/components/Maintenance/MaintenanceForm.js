@@ -9,27 +9,27 @@ import {
   Alert,
   CircularProgress
 } from "@mui/material";
-import { styled } from "@mui/material/styles";
+import { alpha, styled } from "@mui/material/styles";
 import { useNavigate } from "react-router-dom";
 import api from "../../api";
 
 // Styled card wrapper
 const Card = styled(Paper)(({ theme }) => ({
   padding: theme.spacing(4),
-  backgroundColor: "#F3F4F6",
+  backgroundColor: theme => theme.palette.background.paper,
   borderRadius: theme.shape.borderRadius,
   maxWidth: 600,
   margin: "auto"
 }));
 
 // Photo thumbnail
-const Thumb = styled("img")({
+const Thumb = styled("img")(({ theme }) => ({
   width: 72,
   height: 72,
   objectFit: "cover",
   borderRadius: 4,
-  boxShadow: "0 1px 4px rgba(0,0,0,0.2)"
-});
+  boxShadow: `0 1px 4px ${alpha(theme.palette.common.black, 0.2)}`
+}));
 
 export default function MaintenanceForm() {
   const [form, setForm] = useState({ description: "", photos: [] });

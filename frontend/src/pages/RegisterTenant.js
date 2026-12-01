@@ -155,28 +155,28 @@ const RegisterTenant = () => {
         )}
         <form onSubmit={handleSubmit}>
           <Grid container spacing={3}>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="name" label="Full Name" value={form.name} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="email" label="Email" value={form.email} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="phone" label="Phone" value={form.phone} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="idNumber" label="ID Number" value={form.idNumber} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="password" label="Password" type="password" value={form.password} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="confirmPassword" label="Confirm Password" type="password" value={form.confirmPassword} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               {renderPropertyField()}
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 select
                 name="unitId"
@@ -196,7 +196,7 @@ const RegisterTenant = () => {
                 ))}
               </TextField>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 select
                 name="unitType"
@@ -213,13 +213,13 @@ const RegisterTenant = () => {
                 <MenuItem value="studio">Studio</MenuItem>
               </TextField>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="leasePeriod" label="Lease Period (months)" value={form.leasePeriod} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField name="rentAmount" label="Rent Amount (KES)" type="number" value={form.rentAmount} onChange={handleChange} required fullWidth />
             </Grid>
-            <Grid item xs={12}>
+            <Grid size={{ xs: 12 }}>
               <Button type="submit" variant="contained" color="primary" fullWidth sx={{ py: 1.2, fontWeight: 600, mt: 2 }}>
                 Register Tenant
               </Button>

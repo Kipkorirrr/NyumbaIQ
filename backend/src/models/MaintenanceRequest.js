@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantIsolationPlugin } from "../plugins/tenantIsolationPlugin.js";
 
 const maintenanceRequestSchema = new mongoose.Schema({
   tenant: {
@@ -25,6 +26,12 @@ const maintenanceRequestSchema = new mongoose.Schema({
       type: String
     }
   ],
+  aiCategory: { type: String, default: null },
+  aiSeverityScore: { type: Number, min: 1, max: 10, default: null },
+  aiUrgencyLevel: { type: String, enum: ["LOW", "MEDIUM", "CRITICAL"], default: null },
+  aiEstimatedCostRangeKES: [{ type: Number }],
+  aiReasons: [{ type: String }],
+  priority: { type: String, enum: ["NORMAL", "URGENT"], default: "NORMAL" },
   status: {
     type: String,
     enum: ["pending", "in progress", "completed"],
@@ -46,6 +53,7 @@ const maintenanceRequestSchema = new mongoose.Schema({
 });
 
 
+maintenanceRequestSchema.plugin(tenantIsolationPlugin);
 maintenanceRequestSchema.index(
   { resolvedAt: 1 },
   { expireAfterSeconds: 0 }

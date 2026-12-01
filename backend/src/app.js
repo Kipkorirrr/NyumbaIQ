@@ -20,6 +20,10 @@ import caretakerRoutes from "./routes/caretakerRoutes.js";
 import maintenanceRequestRoutes from "./routes/MaintenanceRequestRoutes.js";
 import mpesaCallbackRoutes from "./routes/mpesaRoutes.js";
 import receiptRoutes from "./routes/receiptRoutes.js";
+import aiRoutes from "./routes/aiRoutes.js";
+import exploreRoutes from "./routes/exploreRoutes.js";
+import leadRoutes from "./routes/leadRoutes.js";
+import publicRoutes from "./routes/publicRoutes.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,10 +33,15 @@ dotenv.config({ path: path.join(__dirname, "..", ".env") });
 
 const app = express();
 
-// 🛡️ Secure CORS: Allow frontend origin
+// 🛡️ Secure CORS: Allow NyumbaIQ frontend origins
 const allowedOrigins = [
   "http://localhost:3000",
-  "https://rent-track-app.netlify.app"
+  "https://nyumbaiq.com",
+  "https://www.nyumbaiq.com",
+  ...(process.env.CORS_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map(origin => origin.trim())
+    .filter(Boolean)
 ];
 
 app.use(cors({
@@ -62,6 +71,10 @@ app.use("/api/caretaker", caretakerRoutes);
 app.use("/api/maintenance", maintenanceRequestRoutes);
 app.use("/api/mpesa", mpesaCallbackRoutes);
 app.use("/api/receipts", receiptRoutes);
+app.use("/api/ai", aiRoutes);
+app.use("/api/explore", exploreRoutes);
+app.use("/api/leads", leadRoutes);
+app.use("/api/public", publicRoutes);
 
 // ✅ Health Check
 app.get("/", (req, res) => {

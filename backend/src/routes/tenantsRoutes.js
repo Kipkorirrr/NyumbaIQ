@@ -10,7 +10,7 @@ const router = express.Router();
 
 // 📮 Submit maintenance request — tenant only
 router.post("/maintenance", authenticate, async (req, res) => {
-  if (req.user.role !== "tenant") {
+  if (!["tenant", "TENANT"].includes(req.user.role)) {
     return res.status(403).json({ error: "Unauthorized" });
   }
 
@@ -25,6 +25,7 @@ router.post("/maintenance", authenticate, async (req, res) => {
 
     const request = await Maintenance.create({
       tenant: req.user._id,
+      organizationId: req.user.organizationId,
       unit: tenant.unitId,
       property: tenant.propertyId,
       description,
@@ -42,7 +43,7 @@ router.post("/maintenance", authenticate, async (req, res) => {
 
 // 📋 Get maintenance requests — tenant only
 router.get("/maintenance", authenticate, async (req, res) => {
-  if (req.user.role !== "tenant") {
+  if (!["tenant", "TENANT"].includes(req.user.role)) {
     return res.status(403).json({ error: "Unauthorized" });
   }
 
@@ -86,12 +87,17 @@ router.post("/", authenticate, async (req, res) => {
     }
 
     const tenant = await Tenant.create({
+      organizationId: req.user.organizationId,
       user, name, email, phone, idNumber,
       propertyId, unitId, unitType, leasePeriod,
       rentAmount, paymentStatus
     });
 
-    await Unit.findByIdAndUpdate(unitId, { isOccupied: true });
+    await Unit.findByIdAndUpdate(unitId, {
+      tenant: user,
+      isOccupied: true,
+      status: "OCCUPIED"
+    });
 
     res.status(201).json(tenant);
   } catch (err) {
@@ -102,7 +108,7 @@ router.post("/", authenticate, async (req, res) => {
 
 // Submit vacate notice — tenant only
 router.post("/vacate-notice", authenticate, async (req, res) => {
-  if (req.user.role !== "tenant") {
+  if (!["tenant", "TENANT"].includes(req.user.role)) {
     return res.status(403).json({ error: "Unauthorized access" });
   }
 
@@ -144,10 +150,16 @@ router.get("/me", authenticate, async (req, res) => {
 
     const vacateDate = tenant.vacateNotice?.moveOutDate;
     if (vacateDate && new Date() >= new Date(vacateDate)) {
-      await User.findByIdAndDelete(req.user._id);
-      await Tenant.findByIdAndDelete(tenant._id);
+      tenant.tenancyStatus = "ENDED";
+      tenant.leaseEndedAt = new Date();
+      await tenant.save();
+      await User.findByIdAndUpdate(req.user._id, { isActive: false });
       if (tenant.unitId) {
-        await Unit.findByIdAndUpdate(tenant.unitId._id, { isOccupied: false });
+        await Unit.findByIdAndUpdate(tenant.unitId._id, {
+          tenant: null,
+          isOccupied: false,
+          status: "VACANT"
+        });
       }
       return res.status(410).json({ error: "Your tenancy has ended." });
     }
@@ -181,7 +193,7 @@ router.get("/me", authenticate, async (req, res) => {
 router.get("/", authenticate, async (req, res) => {
   try {
     const filter = {};
-    if (req.user.role === "caretaker") {
+    if (["caretaker", "CARETAKER"].includes(req.user.role)) {
       const properties = await Property.find({ caretaker: req.user._id });
       filter.propertyId = { $in: properties.map(p => p._id) };
     }
@@ -221,20 +233,35 @@ router.get("/:id", authenticate, async (req, res) => {
 
 // Delete tenant — admin or caretaker
 router.delete("/:id", authenticate, async (req, res) => {
-  if (!["admin", "caretaker"].includes(req.user.role)) {
+  if (!["admin", "caretaker", "ORG_OWNER", "CARETAKER", "SUPER_ADMIN"].includes(req.user.role)) {
     return res.status(403).json({ error: "Unauthorized" });
   }
 
   try {
-    const tenant = await Tenant.findByIdAndDelete(req.params.id);
+    const tenant = await Tenant.findById(req.params.id);
     if (!tenant) {
       return res.status(404).json({ error: "Tenant not found." });
     }
+    if (["caretaker", "CARETAKER"].includes(req.user.role)) {
+      const propertyIds = (req.user.propertyIds?.length ? req.user.propertyIds : [req.user.property])
+        .filter(Boolean)
+        .map(String);
+      if (!propertyIds.includes(String(tenant.propertyId))) {
+        return res.status(403).json({ error: "Tenant is outside your assigned properties." });
+      }
+    }
 
-    await Unit.findByIdAndUpdate(tenant.unitId, { isOccupied: false });
-    await User.findByIdAndDelete(tenant.user);
+    await Unit.findByIdAndUpdate(tenant.unitId, {
+      tenant: null,
+      isOccupied: false,
+      status: "VACANT"
+    });
+    await User.findByIdAndUpdate(tenant.user, { isActive: false });
+    tenant.tenancyStatus = "ENDED";
+    tenant.leaseEndedAt = new Date();
+    await tenant.save();
 
-    res.json({ message: "Tenant deleted and unit marked vacant." });
+    res.json({ message: "Tenancy ended and unit marked vacant." });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });

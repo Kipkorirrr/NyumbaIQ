@@ -86,12 +86,12 @@ export default function Receipts() {
       <Button
         startIcon={<ArrowBackIcon />}
         onClick={() => navigate("/tenant")}
-        sx={{ mb: 2, color: "#000" }}
+        sx={{ mb: 2, color: "text.primary" }}
       >
         Back to Dashboard
       </Button>
 
-      <Typography variant="h5" gutterBottom sx={{ fontWeight: 700, color: "#1976d2" }}>
+      <Typography variant="h5" gutterBottom sx={{ fontWeight: 700, color: "primary.main" }}>
         My Receipts
       </Typography>
 
@@ -112,10 +112,10 @@ export default function Receipts() {
         </TextField>
       </Stack>
 
-      <Paper elevation={3} sx={{ p: 2, backgroundColor: "#fafafa" }}>
+      <Paper elevation={3} sx={{ p: 2, bgcolor: "background.paper" }}>
         <Table size="small">
           <TableHead>
-            <TableRow sx={{ backgroundColor: "#e3f2fd" }}>
+            <TableRow sx={{ bgcolor: "action.hover" }}>
               <TableCell><strong>Payment Date</strong></TableCell>
               <TableCell><strong>Month</strong></TableCell>
               <TableCell><strong>Amount</strong></TableCell>

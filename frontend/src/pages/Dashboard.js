@@ -1,16 +1,33 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { alpha, useTheme } from "@mui/material/styles";
 import { useAuth } from "../context/AuthContext";
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
+  const theme = useTheme();
 
   return (
-    <div className="dashboard-root">
+    <div
+      className="dashboard-root"
+      style={{
+        "--dashboard-bg": theme.palette.background.default,
+        "--dashboard-paper": theme.palette.background.paper,
+        "--dashboard-text": theme.palette.text.primary,
+        "--dashboard-text-secondary": theme.palette.text.secondary,
+        "--dashboard-divider": theme.palette.divider,
+        "--dashboard-primary": theme.palette.primary.main,
+        "--dashboard-primary-text": theme.palette.primary.contrastText,
+        "--dashboard-sidebar-text": theme.palette.common.white,
+        "--dashboard-hover": theme.palette.action.hover,
+        "--dashboard-card-shadow": `0 2px 8px ${alpha(theme.palette.common.black, 0.07)}`,
+        "--dashboard-card-hover-shadow": `0 4px 16px ${alpha(theme.palette.primary.main, 0.16)}, 0 2px 8px ${alpha(theme.palette.common.black, 0.07)}`
+      }}
+    >
       <aside className="dashboard-sidebar">
         <div className="dashboard-brand">
           <span role="img" aria-label="building" style={{fontSize: 28, marginRight: 8}}>🏢</span>
-          <span className="dashboard-app-title">RentTrack</span>
+          <span className="dashboard-app-title">NyumbaIQ</span>
         </div>
         <nav className="dashboard-nav">
           <Link className="dashboard-link" to="/dashboard">Dashboard Home</Link>
@@ -76,13 +93,13 @@ export default function Dashboard() {
         .dashboard-root {
           display: flex;
           min-height: 100vh;
-          background: #f5f7fa;
+          background: var(--dashboard-bg);
           font-family: 'Segoe UI', 'Roboto', 'Arial', sans-serif;
         }
         .dashboard-sidebar {
           width: 235px;
           background: linear-gradient(135deg, #232526 0%, #414345 100%);
-          color: #fff;
+          color: var(--dashboard-sidebar-text);
           display: flex;
           flex-direction: column;
           align-items: stretch;
@@ -95,7 +112,7 @@ export default function Dashboard() {
           padding: 2.5rem 1rem 1.5rem 1.5rem;
           display: flex;
           align-items: center;
-          border-bottom: 1px solid #333;
+          border-bottom: 1px solid var(--dashboard-divider);
         }
         .dashboard-app-title {
           letter-spacing: 2px;
@@ -107,7 +124,7 @@ export default function Dashboard() {
           margin-top: 1.5rem;
         }
         .dashboard-link {
-          color: #fff;
+          color: var(--dashboard-sidebar-text);
           text-decoration: none;
           padding: 0.75rem 2rem;
           border-radius: 6px;
@@ -116,8 +133,8 @@ export default function Dashboard() {
         }
         .dashboard-link:hover,
         .dashboard-link.active {
-          background: #007bff;
-          color: #fff;
+          background: var(--dashboard-primary);
+          color: var(--dashboard-primary-text);
         }
         .dashboard-logout {
           margin: 2rem 2rem 0 2rem;
@@ -125,7 +142,7 @@ export default function Dashboard() {
           border: none;
           border-radius: 4px;
           background: #e74c3c;
-          color: #fff;
+          color: var(--dashboard-sidebar-text);
           font-weight: bold;
           cursor: pointer;
           transition: background 0.2s;
@@ -146,10 +163,10 @@ export default function Dashboard() {
           margin: 0 0 0.35rem 0;
           font-size: 2.2rem;
           font-weight: 700;
-          color: #232526;
+          color: var(--dashboard-text);
         }
         .dashboard-subtitle {
-          color: #555;
+          color: var(--dashboard-text-secondary);
           font-size: 1.12rem;
           font-weight: 400;
         }
@@ -160,14 +177,14 @@ export default function Dashboard() {
           margin-top: 1.5rem;
         }
         .dashboard-card {
-          background: #fff;
+          background: var(--dashboard-paper);
           border-radius: 12px;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+          box-shadow: var(--dashboard-card-shadow);
           padding: 2.3rem 1.3rem 1.3rem 1.3rem;
           text-align: center;
           font-size: 1.14rem;
           font-weight: 500;
-          color: #343434;
+          color: var(--dashboard-text);
           text-decoration: none;
           display: flex;
           flex-direction: column;
@@ -180,8 +197,8 @@ export default function Dashboard() {
           margin-bottom: 0.7rem;
         }
         .dashboard-card:hover {
-          box-shadow: 0 4px 16px rgba(0,123,255,0.16), 0 2px 8px rgba(0,0,0,0.07);
-          background: #f0f6ff;
+          box-shadow: var(--dashboard-card-hover-shadow);
+          background: var(--dashboard-hover);
           transform: translateY(-4px) scale(1.03);
         }
         /* Responsive adjustments */

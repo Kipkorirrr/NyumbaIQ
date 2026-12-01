@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantIsolationPlugin } from "../plugins/tenantIsolationPlugin.js";
 
 const noticeSchema = new mongoose.Schema({
   content: { type: String, required: true },
@@ -8,6 +9,7 @@ const noticeSchema = new mongoose.Schema({
   readBy: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }]
 });
 
+noticeSchema.plugin(tenantIsolationPlugin);
 noticeSchema.set("toJSON", {
   virtuals: true,
   transform: (_, ret) => {

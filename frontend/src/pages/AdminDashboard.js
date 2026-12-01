@@ -73,7 +73,7 @@ export default function AdminDashboard() {
   const [notice, setNotice] = useState("");
   const [noticeMsg, setNoticeMsg] = useState("");
 
-  const canViewTenantPayments = ["admin", "caretaker"].includes(user?.role);
+  const canViewTenantPayments = ["admin", "caretaker", "ORG_OWNER", "CARETAKER"].includes(user?.role);
 
   useEffect(() => {
     if (!canViewTenantPayments) return;
@@ -120,7 +120,7 @@ export default function AdminDashboard() {
         sx={{
           p: { xs: 2, sm: 4 },
           borderRadius: 4,
-          background: "#f8fafd"
+          backgroundColor: "background.paper"
         }}
       >
         {/* Header */}
@@ -147,7 +147,7 @@ export default function AdminDashboard() {
 
         {/* Stats */}
         <Grid container spacing={3} sx={{ mb: 3 }}>
-          <Grid item xs={12} sm={6} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <DashboardStatCard
               icon={<ApartmentIcon />}
               label="Properties"
@@ -155,7 +155,7 @@ export default function AdminDashboard() {
               color="#1976d2"
             />
           </Grid>
-          <Grid item xs={12} sm={6} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <DashboardStatCard
               icon={<GroupsIcon />}
               label="Tenants"
@@ -163,7 +163,7 @@ export default function AdminDashboard() {
               color="#2e7d32"
             />
           </Grid>
-          <Grid item xs={12} sm={6} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <DashboardStatCard
               icon={<PaidIcon />}
               label="Total Income"
@@ -178,7 +178,7 @@ export default function AdminDashboard() {
         {/* Quick Actions */}
         <Grid container spacing={4} sx={{ mb: 4 }}>
           {/* Register Caretaker */}
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Card
               elevation={2}
               sx={{
@@ -210,7 +210,7 @@ export default function AdminDashboard() {
           </Grid>
 
           {/* Register Tenant */}
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Card
               elevation={2}
               sx={{
@@ -242,7 +242,7 @@ export default function AdminDashboard() {
           </Grid>
 
           {/* Manage Tenants */}
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Card
               elevation={2}
               sx={{
@@ -277,7 +277,7 @@ export default function AdminDashboard() {
           </Grid>
 
           {/* Send Notice */}
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Card
               elevation={2}
               sx={{
@@ -326,7 +326,7 @@ export default function AdminDashboard() {
 
         {/* Maintenance & Vacate Cards */}
         <Grid container spacing={4} sx={{ mb: 4 }}>
-          <Grid item xs={12} md={6}>
+          <Grid size={{ xs: 12, md: 6 }}>
             <Card
               elevation={2}
               sx={{
@@ -357,7 +357,7 @@ export default function AdminDashboard() {
             </Card>
           </Grid>
 
-          <Grid item xs={12} md={6}>
+          <Grid size={{ xs: 12, md: 6 }}>
             <Card
               elevation={2}
               sx={{

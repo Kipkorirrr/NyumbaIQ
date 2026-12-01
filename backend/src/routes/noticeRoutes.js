@@ -16,18 +16,19 @@ router.post("/", authenticate, async (req, res) => {
 
   let senderLabel = "Landlord";
 
-  if (user.role === "caretaker") {
+  if (["caretaker", "CARETAKER"].includes(user.role)) {
     senderLabel = user.name || "Caretaker";
     if (!property || !user.property || user.property.toString() !== property) {
       return res.status(403).json({ error: "Unauthorized property access" });
     }
-  } else if (user.role !== "admin") {
+  } else if (!["admin", "ORG_OWNER", "SUPER_ADMIN"].includes(user.role)) {
     return res.status(403).json({ error: "Only admin/caretaker can send notices" });
   }
 
   const notice = await Notice.create({
     content,
     sender: senderLabel,
+    organizationId: user.organizationId,
     property: property || null
   });
 
@@ -45,14 +46,14 @@ router.get("/", authenticate, async (req, res) => {
 
   let query = {};
 
-  if (user.role === "tenant") {
+  if (["tenant", "TENANT"].includes(user.role)) {
     const tenant = await Tenant.findOne({ user: user._id });
     if (tenant?.propertyId) {
       query = { $or: [{ property: tenant.propertyId }, { property: null }] };
     } else {
       query = { property: null };
     }
-  } else if (user.role === "caretaker") {
+  } else if (["caretaker", "CARETAKER"].includes(user.role)) {
     query = { $or: [{ property: user.property }, { property: null }] };
   }
 
@@ -88,7 +89,7 @@ router.delete("/:id", authenticate, async (req, res) => {
 
   if (!notice) return res.status(404).json({ error: "Notice not found" });
 
-  if (user.role === "tenant") {
+  if (["tenant", "TENANT"].includes(user.role)) {
     if (!notice.readBy?.includes(user._id)) {
       return res.status(403).json({ error: "Must read notice before deleting" });
     }
@@ -96,7 +97,7 @@ router.delete("/:id", authenticate, async (req, res) => {
     return res.json({ message: "Notice deleted" });
   }
 
-  if (user.role === "admin") {
+  if (["admin", "ORG_OWNER", "SUPER_ADMIN"].includes(user.role)) {
     await notice.deleteOne();
     return res.json({ message: "Notice deleted" });
   }

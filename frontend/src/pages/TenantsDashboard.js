@@ -6,6 +6,7 @@ import {
   Box,
   Paper,
   Typography,
+  Button,
   Grid,
   Card,
   CardActionArea,
@@ -14,6 +15,8 @@ import {
   Alert,
   Avatar,
   Badge,
+  Chip,
+  Stack,
 } from "@mui/material";
 
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
@@ -22,17 +25,29 @@ import BuildIcon from "@mui/icons-material/Build";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import ExitToAppIcon from "@mui/icons-material/ExitToApp";
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
+import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
+import DashboardMetricCard from "../components/DashboardMetricCard";
+import { formatLeasePeriod, hasCompletedRentPaymentForMonth } from "../utils/dashboardMetrics";
 
-const PageWrapper = styled(Box)({
-  minHeight: "100vh",
-  backgroundColor: "#f4f6f8",
-  paddingTop: 24,
-  paddingBottom: 24,
-});
+const PageWrapper = styled(Box)(({ theme }) => ({
+  width: "100%",
+  maxWidth: 1440,
+  margin: "0 auto",
+  boxSizing: "border-box",
+  minHeight: "calc(100vh - 24px)",
+  backgroundColor: theme.palette.background.default,
+  paddingTop: 32,
+  paddingBottom: 40,
+  paddingLeft: 16,
+  paddingRight: 16,
+}));
 
 const Container = styled(Box)({
-  maxWidth: 1200,
+  width: "100%",
+  maxWidth: 1440,
+  minWidth: 0,
   margin: "0 auto",
+  boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",
   height: "100%",
@@ -48,6 +63,8 @@ const FeatureCard = styled(Card)(({ theme }) => ({
     transform: "translateY(-4px)",
     boxShadow: theme.shadows[6],
   },
+  border: `1px solid ${theme.palette.divider}`,
+  borderRadius: 24,
 }));
 
 const CardArea = styled(CardActionArea)({
@@ -59,7 +76,7 @@ const CardArea = styled(CardActionArea)({
   padding: 16,
 });
 
-const IconWrapper = styled(Box)(({ bgcolor }) => ({
+const IconWrapper = styled(Box)(({ theme, bgcolor }) => ({
   marginBottom: 12,
   width: 56,
   height: 56,
@@ -68,7 +85,7 @@ const IconWrapper = styled(Box)(({ bgcolor }) => ({
   alignItems: "center",
   justifyContent: "center",
   backgroundColor: bgcolor,
-  color: "#fff",
+  color: theme.palette.getContrastText(bgcolor),
 }));
 
 export default function TenantsDashboard() {
@@ -78,6 +95,8 @@ export default function TenantsDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
+  const [receipts, setReceipts] = useState([]);
+  const [receiptError, setReceiptError] = useState("");
 
   useEffect(() => {
     if (!user || !token) {
@@ -109,6 +128,23 @@ export default function TenantsDashboard() {
       .catch(() => setUnreadCount(0));
   }, [token, user]);
 
+  useEffect(() => {
+    if (!user || !token) return undefined;
+    let active = true;
+
+    api.get("/receipts", {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => {
+        if (active) setReceipts(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch((err) => {
+        if (active) setReceiptError(err.response?.data?.error || "Could not verify this month's payment status.");
+      });
+
+    return () => { active = false; };
+  }, [user, token]);
+
   if (loading)
     return (
       <Box sx={{ display: "flex", justifyContent: "center", mt: 8 }}>
@@ -126,6 +162,10 @@ export default function TenantsDashboard() {
     );
 
   const firstName = profile.name?.split(" ")[0] || "User";
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const paymentStatus = hasCompletedRentPaymentForMonth(receipts, currentMonth)
+    ? "Paid"
+    : profile.paymentStatus || "Pending";
 
   const features = [
     {
@@ -173,57 +213,42 @@ export default function TenantsDashboard() {
   return (
     <PageWrapper>
       <Container>
-        <Box textAlign="center">
-          <Avatar sx={{ bgcolor: "#1976d2", width: 72, height: 72, mb: 1 }}>
-            {firstName[0]}
-          </Avatar>
-          <Typography variant="h4" color="primary" sx={{ fontWeight: 700 }}>
-            Welcome, {firstName}
-          </Typography>
+        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 2 }}>
+          <Box sx={{ textAlign: "left" }}>
+            <Typography variant="overline" sx={{ color: "primary.main", fontWeight: 800, letterSpacing: ".12em" }}>NYUMBAIQ RESIDENT PORTAL</Typography>
+            <Typography variant="h4" color="text.primary" sx={{ fontWeight: 850, letterSpacing: "-.04em" }}>
+              Welcome, {firstName}
+            </Typography>
+          </Box>
+          <Stack direction="row" alignItems="center" spacing={1.5}>
+            <Button variant="contained" startIcon={<PaymentOutlinedIcon />} onClick={() => navigate("/make-payment")}>Make a payment</Button>
+            <Avatar sx={{ bgcolor: "primary.main", color: "primary.contrastText", width: 56, height: 56 }}>
+              {firstName[0]}
+            </Avatar>
+          </Stack>
         </Box>
 
         <Alert severity="info" sx={{ fontSize: "1rem" }}>
           <strong>Property:</strong> {profile.propertyName} &nbsp;|&nbsp;
           <strong>Unit:</strong> {profile.unitNumber} ({profile.unitType})
         </Alert>
+        {receiptError && <Alert severity="warning">{receiptError}</Alert>}
 
-        <Paper elevation={3} sx={{ p: 2 }}>
-          <Grid container spacing={2}>
-            <Grid item xs={12} sm={4}>
-              <Typography variant="subtitle2" gutterBottom>
-                Lease Period
-              </Typography>
-              <Typography variant="body1">
-                {profile.leasePeriod || "-"} months
-              </Typography>
-            </Grid>
-            <Grid item xs={12} sm={4}>
-              <Typography variant="subtitle2" gutterBottom>
-                Monthly Rent
-              </Typography>
-              <Typography variant="body1">
-                KES {profile.rentAmount || "-"}
-              </Typography>
-            </Grid>
-            <Grid item xs={12} sm={4}>
-              <Typography variant="subtitle2" gutterBottom>
-                Payment Status
-              </Typography>
-              <Typography variant="body1">
-                {profile.paymentStatus || "Unknown"}
-              </Typography>
-            </Grid>
-          </Grid>
-        </Paper>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }, gap: 2.5 }}>
+          <DashboardMetricCard icon={<CalendarMonthOutlinedIcon />} label="Lease period" value={formatLeasePeriod(profile.leasePeriod)} />
+          <DashboardMetricCard icon={<PaymentOutlinedIcon />} label="Monthly rent" value={profile.rentAmount == null ? "—" : `KES ${Number(profile.rentAmount).toLocaleString()}`} />
+          <DashboardMetricCard
+            icon={<ReceiptLongIcon />}
+            label="Payment status"
+            value={<Chip size="small" label={paymentStatus} color={paymentStatus.toLowerCase() === "paid" ? "success" : paymentStatus.toLowerCase() === "pending" ? "warning" : "default"} />}
+          />
+          <DashboardMetricCard icon={<NotificationsActiveIcon />} label="Unread notices" value={unreadCount} />
+        </Box>
 
         <Box sx={{ flexGrow: 1 }}>
           <Grid container spacing={4}>
             {features.map((feat) => (
-              <Grid
-                item
-                xs={12}
-                sm={6}
-                md={4}
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}
                 key={feat.label}
                 sx={{ display: "flex" }}
               >

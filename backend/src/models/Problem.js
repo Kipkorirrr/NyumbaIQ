@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantIsolationPlugin } from "../plugins/tenantIsolationPlugin.js";
 
 const problemSchema = new mongoose.Schema(
   {
@@ -13,4 +14,5 @@ const problemSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+problemSchema.plugin(tenantIsolationPlugin);
 export default mongoose.model("Problem", problemSchema);

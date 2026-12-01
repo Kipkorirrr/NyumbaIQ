@@ -1,387 +1,191 @@
-import React, { useEffect, useState } from "react";
-import api from "../api";
+import React, { useCallback, useEffect, useState } from "react";
 import {
+  Alert,
   Box,
-  Typography,
-  Paper,
-  Divider,
   Button,
   Card,
-  CardContent,
   CardActions,
-  Grid,
-  Select,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Divider,
   MenuItem,
-  FormControl,
-  InputLabel,
-  Table,
-  TableHead,
-  TableRow,
-  TableCell,
-  TableBody,
+  Paper,
+  Stack,
   TextField,
-  Alert,
-  Stack
+  Typography
 } from "@mui/material";
-import PersonAddAltIcon from "@mui/icons-material/PersonAddAlt";
-import PeopleOutlineIcon from "@mui/icons-material/PeopleOutline";
+import ApartmentRoundedIcon from "@mui/icons-material/ApartmentRounded";
 import BuildIcon from "@mui/icons-material/Build";
-import ExitToAppIcon from "@mui/icons-material/ExitToApp";
+import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
+import PaymentsRoundedIcon from "@mui/icons-material/PaymentsRounded";
+import ReceiptLongRoundedIcon from "@mui/icons-material/ReceiptLongRounded";
 import { useNavigate } from "react-router-dom";
+import api from "../api";
+import DashboardMetricCard from "../components/DashboardMetricCard";
+import { sumCompletedRentPayments } from "../utils/dashboardMetrics";
 
-const months = [
-  "January","February","March","April","May","June",
-  "July","August","September","October","November","December"
-];
-
-const getMonthString = (monthIdx) => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(monthIdx + 1).padStart(2, "0")}`;
-};
+const isPaid = status => ["completed", "paid"].includes(String(status || "").toLowerCase());
 
 export default function CaretakersDashboard() {
   const navigate = useNavigate();
-
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth());
-  const [stats, setStats] = useState({
-    totalTenants: 0,
-    totalProperties: 0,
-    totalPayments: 0,
-    totalAmountCollected: 0
-  });
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [stats, setStats] = useState({});
   const [payments, setPayments] = useState([]);
-  const [notices, setNotices] = useState([]);
   const [properties, setProperties] = useState([]);
-  const [noticeContent, setNoticeContent] = useState("");
-  const [noticeProperty, setNoticeProperty] = useState("");
-  const [alert, setAlert] = useState({ type: "", text: "" });
   const [maintenanceCount, setMaintenanceCount] = useState(0);
+  const [maintenanceRequests, setMaintenanceRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // Load assigned properties
-  useEffect(() => {
-    api.get("/caretaker/properties")
-      .then(res => setProperties(res.data))
-      .catch(() => setProperties([]));
-  }, []);
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    const results = await Promise.allSettled([
+      api.get(`/caretaker/stats?month=${month}`),
+      api.get(`/caretaker/payments?month=${month}`),
+      api.get("/caretaker/properties"),
+      api.get("/caretaker/maintenance-requests")
+    ]);
 
-  // Load stats, payments, notices, maintenance count whenever month changes
-  useEffect(() => {
-    const monthStr = getMonthString(selectedMonth);
+    const failures = [];
+    if (results[0].status === "fulfilled") setStats(results[0].value.data || {});
+    else failures.push("dashboard metrics");
+    if (results[1].status === "fulfilled") setPayments(Array.isArray(results[1].value.data) ? results[1].value.data : []);
+    else failures.push("payments");
+    if (results[2].status === "fulfilled") setProperties(Array.isArray(results[2].value.data) ? results[2].value.data : []);
+    else failures.push("assigned properties");
+    if (results[3].status === "fulfilled") {
+      const data = results[3].value.data;
+      setMaintenanceCount(Array.isArray(data) ? data.length : 0);
+      setMaintenanceRequests(Array.isArray(data) ? data : []);
+    } else failures.push("maintenance requests");
+    if (failures.length) setError(`Could not load ${failures.join(", ")}.`);
+    setLoading(false);
+  }, [month]);
 
-    api.get(`/caretaker/stats?month=${monthStr}`)
-      .then(res => setStats(res.data));
+  useEffect(() => { loadDashboard(); }, [loadDashboard]);
 
-    api.get(`/caretaker/payments?month=${monthStr}`)
-      .then(res => setPayments(res.data));
+  const actions = [
+    { title: "Register Tenant", description: "Create a tenant account and assign a vacant unit.", label: "Register tenant", path: "/register-tenant", icon: <GroupsRoundedIcon /> },
+    { title: "Record Expense", description: "Add a property expense for review.", label: "Record expense", path: "/portal/caretaker/expenses", icon: <ReceiptLongRoundedIcon /> },
+    { title: "Send Notice", description: "Notify tenants about an assigned property.", label: "Send notice", path: "/portal/caretaker/notices", icon: <ReceiptLongRoundedIcon /> },
+    { title: "Log Maintenance", description: `${maintenanceCount} open request${maintenanceCount === 1 ? "" : "s"}.`, label: "Log maintenance", path: "/portal/caretaker/maintenance", icon: <BuildIcon /> }
+  ];
 
-    api.get("/caretaker/notices")
-      .then(res => setNotices(res.data));
+  if (loading) {
+    return <Box sx={{ minHeight: 420, display: "grid", placeItems: "center" }}><CircularProgress color="success" /></Box>;
+  }
 
-    api.get("/caretaker/maintenance-requests")
-      .then(res => {
-        const data = Array.isArray(res.data) ? res.data : [];
-        setMaintenanceCount(data.length);
-      })
-      .catch(() => setMaintenanceCount(0));
-  }, [selectedMonth]);
-
-  // Send a custom notice to property
-  const handleSendNotice = async () => {
-    if (!noticeContent || !noticeProperty) {
-      setAlert({ type: "warning", text: "Select property and write notice" });
-      return;
-    }
-    try {
-      await api.post("/caretaker/notices", {
-        content: noticeContent,
-        propertyId: noticeProperty
-      });
-      setAlert({ type: "success", text: "Notice sent!" });
-      setNoticeContent("");
-      setNoticeProperty("");
-      api.get("/caretaker/notices").then(res => setNotices(res.data));
-    } catch {
-      setAlert({ type: "error", text: "Error sending notice" });
-    }
-  };
+  const income = sumCompletedRentPayments(payments);
 
   return (
-    <Box sx={{ maxWidth: 1200, mx: "auto", mt: 5, px: 2 }}>
-      <Paper elevation={4} sx={{ p: 4, borderRadius: 4 }}>
-        <Typography
-          variant="h3"
-          align="center"
-          gutterBottom
-          color="secondary"
-          sx={{ fontWeight: 700, letterSpacing: 2 }}
-        >
-          Caretaker Dashboard
-        </Typography>
-        <Divider sx={{ my: 3 }} />
-
-        {/* Assigned properties info */}
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {properties.length === 0
-            ? "You are not assigned to any property."
-            : properties.length === 1
-            ? <>You are managing: <b>{properties[0].name}</b></>
-            : <>You are managing: <b>{properties.map(p => p.name).join(", ")}</b></>
-          }
-        </Alert>
-
-        {/* Summary stats */}
-        <Grid container spacing={3} sx={{ mb: 3 }}>
-          <Grid item xs={6} sm={3}>
-            <Typography><b>Properties:</b> {stats.totalProperties}</Typography>
-          </Grid>
-          <Grid item xs={6} sm={3}>
-            <Typography><b>Tenants:</b> {stats.totalTenants}</Typography>
-          </Grid>
-          <Grid item xs={6} sm={3}>
-            <Typography><b>Payments:</b> {stats.totalPayments}</Typography>
-          </Grid>
-          <Grid item xs={6} sm={3}>
-            <Typography><b>Total Income:</b> KES {stats.totalAmountCollected}</Typography>
-          </Grid>
-        </Grid>
-
-        {/* Action cards */}
-        <Grid container spacing={3} sx={{ mb: 4 }}>
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box sx={{ display: "flex", alignItems: "center" }}>
-                  <PersonAddAltIcon color="secondary" sx={{ fontSize: 34, mr: 1 }} />
-                  <Typography variant="h6" sx={{ fontWeight: 600 }}>Register Tenant</Typography>
-                </Box>
-                <Typography color="text.secondary" sx={{ mt: 1 }}>
-                  Add a new tenant to a unit in your assigned property.
-                </Typography>
-              </CardContent>
-              <CardActions>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  color="secondary"
-                  onClick={() => navigate("/register-tenant")}
-                >
-                  Register Tenant
-                </Button>
-              </CardActions>
-            </Card>
-          </Grid>
-
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box sx={{ display: "flex", alignItems: "center" }}>
-                  <PeopleOutlineIcon color="primary" sx={{ fontSize: 34, mr: 1 }} />
-                  <Typography variant="h6" sx={{ fontWeight: 600 }}>Manage Tenants</Typography>
-                </Box>
-                <Typography color="text.secondary" sx={{ mt: 1 }}>
-                  View, delete, or manage tenants for your property.
-                </Typography>
-              </CardContent>
-              <CardActions>
-                <Button
-                  fullWidth
-                  variant="outlined"
-                  color="primary"
-                  onClick={() => navigate("/tenants")}
-                >
-                  View Tenants
-                </Button>
-              </CardActions>
-            </Card>
-          </Grid>
-
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box sx={{ display: "flex", alignItems: "center" }}>
-                  <BuildIcon color="warning" sx={{ fontSize: 34, mr: 1 }} />
-                  <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                    Maintenance Requests
-                  </Typography>
-                </Box>
-                <Typography color="text.secondary" sx={{ mt: 1 }}>
-                  {maintenanceCount > 0
-                    ? `You have ${maintenanceCount} request${maintenanceCount > 1 ? "s" : ""}`
-                    : "No pending requests."
-                  }
-                </Typography>
-              </CardContent>
-              <CardActions>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  color="warning"
-                  onClick={() => navigate("/maintenance-requests")}
-                >
-                  Go to Maintenance
-                </Button>
-              </CardActions>
-            </Card>
-          </Grid>
-
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box sx={{ display: "flex", alignItems: "center" }}>
-                  <ExitToAppIcon color="error" sx={{ fontSize: 34, mr: 1 }} />
-                  <Typography variant="h6" sx={{ fontWeight: 600 }}>Vacate Notices</Typography>
-                </Box>
-                <Typography color="text.secondary" sx={{ mt: 1 }}>
-                  See tenants who plan to move out soon.
-                </Typography>
-              </CardContent>
-              <CardActions>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  color="error"
-                  onClick={() => navigate("/vacate-notices")}
-                >
-                  View Notices
-                </Button>
-              </CardActions>
-            </Card>
-          </Grid>
-        </Grid>
-
-        {/* Month selector */}
-        <FormControl sx={{ mb: 2, minWidth: 200 }}>
-          <InputLabel>Month</InputLabel>
-          <Select
-            value={selectedMonth}
-            label="Month"
-            onChange={e => setSelectedMonth(e.target.value)}
-          >
-            {months.map((m, i) => (
-              <MenuItem key={m} value={i}>{m}</MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-
-        {/* Payments table */}
-        <Typography variant="h6" sx={{ mt: 2 }}>Tenant Payments</Typography>
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {properties.length === 0
-            ? "No property assigned."
-            : properties.length === 1
-            ? <>Showing payments for: <b>{properties[0].name}</b></>
-            : <>Showing payments for: <b>{properties.map(p => p.name).join(", ")}</b></>
-          }
-        </Alert>
-        <Paper sx={{ overflowX: "auto", mb: 3 }}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>Name</TableCell>
-                <TableCell>Property</TableCell>
-                <TableCell>Unit</TableCell>
-                <TableCell>Amount</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell>Paid On</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {payments.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6}>
-                    No payments for your property this month.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                payments.map(p => (
-                  <TableRow key={p._id}>
-                    <TableCell>{p.tenant?.name}</TableCell>
-                    <TableCell>{p.property?.name}</TableCell>
-                    <TableCell>{p.unit?.number}</TableCell>
-                    <TableCell>{p.amount}</TableCell>
-                    <TableCell>
-                      {p.status === "completed" ? "Paid" : "Not paid"}
-                    </TableCell>
-                    <TableCell>
-                      {p.date ? new Date(p.date).toLocaleDateString() : "-"}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </Paper>
-
-        {/* Send notice UI */}
-        <Typography variant="h6">Send Notice to Property</Typography>
-        <Stack direction="row" gap={2} alignItems="center" sx={{ mb: 2 }}>
-          <FormControl sx={{ minWidth: 200 }}>
-            <InputLabel>Property</InputLabel>
-            <Select
-              value={noticeProperty}
-              label="Property"
-              onChange={e => setNoticeProperty(e.target.value)}
-            >
-              {properties.map(p => (
-                <MenuItem key={p._id} value={p._id}>{p.name}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+    <Box sx={{ width: "100%", maxWidth: 1440, mx: "auto", py: { xs: 1, md: 2 } }}>
+      <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ sm: "center" }} spacing={2} sx={{ mb: 3 }}>
+        <Box>
+          <Typography variant="overline" color="primary.main" fontWeight={800} letterSpacing=".12em">CARETAKER PORTAL</Typography>
+          <Typography variant="h4" fontWeight={850} letterSpacing="-.04em">Property operations</Typography>
+          <Typography color="text.secondary">
+            {properties.length ? `Managing ${properties.length} assigned propert${properties.length === 1 ? "y" : "ies"}` : "No properties are assigned yet."}
+          </Typography>
+        </Box>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
           <TextField
-            label="Notice"
-            value={noticeContent}
-            onChange={e => setNoticeContent(e.target.value)}
-            sx={{ minWidth: 300 }}
-          />
-          <Button variant="contained" onClick={handleSendNotice}>
-            Send
-          </Button>
+            select
+            label="Month filter"
+            value={month === "ALL" ? "ALL" : "SPECIFIC"}
+            onChange={event => setMonth(event.target.value === "ALL" ? "ALL" : new Date().toISOString().slice(0, 7))}
+            sx={{ width: { xs: "100%", sm: 180 } }}
+          >
+            <MenuItem value="SPECIFIC">Choose a month</MenuItem>
+            <MenuItem value="ALL">All Months</MenuItem>
+          </TextField>
+          {month !== "ALL" && (
+            <TextField
+              label="Billing month"
+              type="month"
+              value={month}
+              onChange={event => setMonth(event.target.value)}
+              InputLabelProps={{ shrink: true }}
+              sx={{ width: { xs: "100%", sm: 220 } }}
+            />
+          )}
+          <Button variant="contained" onClick={() => navigate("/register-tenant")}>Register tenant</Button>
         </Stack>
-        {alert.text && (
-          <Alert severity={alert.type} sx={{ mb: 2 }}>
-            {alert.text}
-          </Alert>
-        )}
+      </Stack>
 
-        {/* Notices table */}
-        <Typography variant="h6" sx={{ mt: 2 }}>
-          Notices for Your Properties
-        </Typography>
-        <Paper sx={{ overflowX: "auto" }}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>Property</TableCell>
-                <TableCell>Sender</TableCell>
-                <TableCell>Content</TableCell>
-                <TableCell>Date</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {notices.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4}>No notices found.</TableCell>
-                </TableRow>
-              ) : (
-                notices.map(n => (
-                  <TableRow key={n._id}>
-                    <TableCell>{n.property?.name}</TableCell>
-                    <TableCell>
-                      {n.senderRole === "landlord" ? "Landlord" : "Caretaker"}
-                    </TableCell>
-                    <TableCell>{n.content}</TableCell>
-                    <TableCell>
-                      {n.createdAt
-                        ? new Date(n.createdAt).toLocaleDateString()
-                        : "-"}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+      {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
+      {properties.length > 0 && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Assigned properties: {properties.map(property => property.name).join(", ")}
+        </Alert>
+      )}
+
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }, gap: 2, mb: 3 }}>
+        <DashboardMetricCard icon={<ApartmentRoundedIcon />} label="Assigned Properties" value={stats.totalProperties ?? properties.length} />
+        <DashboardMetricCard icon={<GroupsRoundedIcon />} label="Active Tenants" value={stats.totalTenants ?? "—"} />
+        <DashboardMetricCard icon={<PaymentsRoundedIcon />} label={month === "ALL" ? "Collected" : "Collected This Month"} value={`KES ${income.toLocaleString()}`} note={month === "ALL" ? "All Months" : month} />
+        <DashboardMetricCard icon={<BuildIcon />} label="Open Tickets" value={maintenanceCount} />
+      </Box>
+
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" }, gap: 2.5 }}>
+        <Paper sx={{ p: 2.5, border: 1, borderColor: "divider" }}>
+          <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>Quick actions</Typography>
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
+            {actions.map(action => (
+              <Card key={action.path} variant="outlined" sx={{ display: "flex", flexDirection: "column" }}>
+                <CardContent sx={{ flexGrow: 1 }}>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    {action.icon}
+                    <Typography fontWeight={750}>{action.title}</Typography>
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{action.description}</Typography>
+                </CardContent>
+                <CardActions sx={{ px: 2, pb: 2 }}>
+                  <Button fullWidth variant="contained" onClick={() => navigate(action.path)}>{action.label}</Button>
+                </CardActions>
+              </Card>
+            ))}
+          </Box>
         </Paper>
-      </Paper>
+
+        <Paper sx={{ p: 2.5, border: 1, borderColor: "divider" }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
+            <Box>
+              <Typography variant="h6" fontWeight={800}>Recent payments</Typography>
+              <Typography variant="body2" color="text.secondary">Assigned properties · {month}</Typography>
+            </Box>
+            <Button onClick={() => navigate("/portal/caretaker/payments")}>View all</Button>
+          </Stack>
+          <Stack spacing={1}>
+            {payments.slice(0, 5).map(payment => (
+              <Stack key={payment._id} direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ p: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography fontWeight={700} noWrap>{payment.tenant?.name || "Tenant"} · {payment.property?.name || "Property"}</Typography>
+                  <Typography variant="caption" color="text.secondary">Unit {payment.unit?.number || "—"}</Typography>
+                </Box>
+                <Stack alignItems="flex-end" spacing={.5} flexShrink={0}>
+                  <Typography fontWeight={750}>KES {Number(payment.totalAmount || payment.amount || 0).toLocaleString()}</Typography>
+                  <Chip size="small" label={isPaid(payment.status) ? "Paid" : payment.status || "Pending"} color={isPaid(payment.status) ? "success" : "warning"} />
+                </Stack>
+              </Stack>
+            ))}
+            {!payments.length && <Typography color="text.secondary">No payments for this billing month.</Typography>}
+            <Divider sx={{ my: 1 }} />
+            <Typography variant="subtitle2" fontWeight={800}>Recent tickets</Typography>
+            {maintenanceRequests.slice(0, 5).map(request => (
+              <Stack key={request._id} direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ p: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography fontWeight={700} noWrap>{request.property?.name || "Property"} · Unit {request.unit?.number || "—"}</Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap>{request.description}</Typography>
+                </Box>
+                <Chip size="small" label={request.status || "pending"} color={request.status === "completed" ? "success" : "warning"} />
+              </Stack>
+            ))}
+            {!maintenanceRequests.length && <Typography color="text.secondary">No open maintenance tickets.</Typography>}
+          </Stack>
+        </Paper>
+      </Box>
     </Box>
   );
 }

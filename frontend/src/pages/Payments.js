@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
+import { useTheme } from "@mui/material/styles";
 
 export default function Payments() {
+  const theme = useTheme();
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -39,8 +41,8 @@ export default function Payments() {
       <style>{`
         .page-container { margin: 2rem; }
         table { width: 100%; border-collapse: collapse; }
-        th, td { border: 1px solid #ddd; padding: 0.5rem; }
-        th { background: #f0f2f5; }
+        th, td { border: 1px solid ${theme.palette.divider}; padding: 0.5rem; }
+        th { background: ${theme.palette.action.hover}; color: ${theme.palette.text.primary}; }
       `}</style>
     </div>
   );
