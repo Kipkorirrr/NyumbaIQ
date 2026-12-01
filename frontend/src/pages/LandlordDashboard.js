@@ -17,7 +17,6 @@ import {
   Divider,
   FormControl,
   FormControlLabel,
-  FormControlLabel,
   Grid,
   InputLabel,
   MenuItem,

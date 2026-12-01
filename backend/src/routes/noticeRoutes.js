@@ -83,7 +83,7 @@ router.post("/", authenticate, async (req, res) => {
         ? { propertyId: notice.property }
         : { organizationId: user.organizationId };
       const recipientIds = await Tenant.distinct("user", tenantFilter);
-      const uniqueRecipientIds = [...new Set(recipientIds.map(String))]
+      const uniqueRecipientIds = [...new Set(recipientIds.filter(Boolean).map(String))]
         .filter(recipientId => recipientId !== String(user._id));
       if (uniqueRecipientIds.length) {
         await Notification.insertMany(uniqueRecipientIds.map(userId => ({

@@ -7,13 +7,9 @@ import NotFound from "./pages/NotFound";
 import PublicHome from "./pages/PublicHome";
 import Login from "./pages/Login";
 import RegisterLandlord from "./pages/RegisterLandlord";
-const LandlordDashboard = lazy(() => import("./pages/LandlordDashboard"));
 import LandlordOperations from "./pages/LandlordOperations";
-const SuperAdminDashboard = lazy(() => import("./pages/SuperAdminDashboard"));
 import SuperAdminOrganizations from "./pages/SuperAdminOrganizations";
-const CaretakersDashboard = lazy(() => import("./pages/CaretakersDashboard"));
 import CaretakerOperations from "./pages/CaretakerOperations";
-const TenantsDashboard = lazy(() => import("./pages/TenantsDashboard"));
 import RegisterCaretaker from "./pages/RegisterCaretaker";
 import RegisterTenant from "./pages/RegisterTenant";
 import TenantList from "./components/Tenants/TenantList";
@@ -28,6 +24,11 @@ import VacateNotices from "./pages/VacateNotices";
 import MaintenanceList from "./components/Maintenance/MaintenanceList";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import { getPortalPath } from "./utils/portal";
+
+const LandlordDashboard = lazy(() => import("./pages/LandlordDashboard"));
+const SuperAdminDashboard = lazy(() => import("./pages/SuperAdminDashboard"));
+const CaretakersDashboard = lazy(() => import("./pages/CaretakersDashboard"));
+const TenantsDashboard = lazy(() => import("./pages/TenantsDashboard"));
 
 const guarded = (roles, page) => (
   <ProtectedRoute allowedRoles={roles}>{page}</ProtectedRoute>

@@ -1,0 +1,16 @@
+# Environment credentials and local dependency trees
+.env
+.env.*
+backend/.env
+backend/.env.*
+backend/node_modules/
+frontend/node_modules/
+
+# Uploaded proof files and generated build output
+backend/uploads/
+frontend/build/
+
+# Local tooling output
+coverage/
+npm-debug.log*
+yarn-debug.log*

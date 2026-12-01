@@ -39,9 +39,11 @@ const app = express();
 
 function stripUnsafeKeys(value) {
   if (Array.isArray(value)) return value.map(stripUnsafeKeys);
-  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
+  if (!value || typeof value !== "object") {
     return value;
   }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
 
   return Object.entries(value).reduce((result, [key, nestedValue]) => {
     if (
@@ -54,8 +56,37 @@ function stripUnsafeKeys(value) {
   }, {});
 }
 
+function isSafeKey(key) {
+  return !(
+    String(key).startsWith("$") ||
+    String(key).includes(".") ||
+    ["__proto__", "prototype", "constructor"].includes(String(key))
+  );
+}
+
 function sanitizeRequestData(req, res, next) {
-  req.body = stripUnsafeKeys(req.body);
+  let body = stripUnsafeKeys(req.body);
+  Object.defineProperty(req, "body", {
+    configurable: true,
+    enumerable: true,
+    get: () => body,
+    set: value => {
+      const cleanValue = stripUnsafeKeys(value);
+      body = new Proxy(cleanValue && typeof cleanValue === "object" ? cleanValue : {}, {
+        set(target, key, nestedValue) {
+          if (!isSafeKey(key)) return true;
+          target[key] = stripUnsafeKeys(nestedValue);
+          return true;
+        },
+        defineProperty(target, key, descriptor) {
+          if (!isSafeKey(key)) return true;
+          if ("value" in descriptor) descriptor.value = stripUnsafeKeys(descriptor.value);
+          return Reflect.defineProperty(target, key, descriptor);
+        }
+      });
+    }
+  });
+  req.body = body;
   Object.defineProperty(req, "query", {
     configurable: true,
     enumerable: true,

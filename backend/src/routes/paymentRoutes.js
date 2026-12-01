@@ -255,6 +255,12 @@ router.get("/", authenticate, async (req, res) => {
     if (["tenant", "TENANT"].includes(role)) {
       filter.tenant = req.user._id;
     } else if (["caretaker", "CARETAKER"].includes(role)) {
+      if (filter.status === "PENDING_APPROVAL") {
+        const organization = await Organization.findById(req.user.organizationId).select("paymentConfig");
+        if (organization?.paymentConfig?.caretakerCanApprovePayments !== true) {
+          return res.status(403).json({ error: "Your organization has not enabled caretaker payment approvals" });
+        }
+      }
       const assigned = await Property.find({ caretaker: req.user._id }).select("_id");
       const propertyIds = [
         ...(req.user.propertyIds || []),
@@ -474,6 +480,20 @@ router.patch("/:id/review", authenticate, async (req, res) => {
           error.status = 409;
           throw error;
         }
+        if (isCaretaker) {
+          const assignedProperty = await Property.findOne({
+            _id: payment.property,
+            $or: [
+              { caretaker: req.user._id },
+              { _id: { $in: [...(req.user.propertyIds || []), req.user.property].filter(Boolean) } }
+            ]
+          }).session(session);
+          if (!assignedProperty) {
+            const error = new Error("Payment is outside your assigned properties");
+            error.status = 403;
+            throw error;
+          }
+        }
 
         const previousState = {
           status: payment.status,
@@ -572,7 +592,10 @@ router.get("/receipt/:id", authenticate, async (req, res) => {
     } else if (["CARETAKER"].includes(role)) {
       const property = await Property.findOne({
         _id: payment.property?._id || payment.property,
-        caretaker: req.user._id
+        $or: [
+          { caretaker: req.user._id },
+          { _id: { $in: [...(req.user.propertyIds || []), req.user.property].filter(Boolean) } }
+        ]
       }).select("_id");
       if (!property) return res.status(403).json({ error: "Receipt outside assigned properties" });
     } else if (["ORG_OWNER", "LANDLORD", "ADMIN", "SUPER_ADMIN"].includes(role)) {
