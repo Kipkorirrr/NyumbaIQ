@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import Tenant from "../models/Tenant.js";
 import Property from "../models/Property.js";
 import Unit from "../models/Unit.js";
@@ -64,7 +65,7 @@ router.get("/maintenance", authenticate, async (req, res) => {
 
 // Create tenant — admin or caretaker only
 router.post("/", authenticate, async (req, res) => {
-  if (!["admin", "caretaker"].includes(req.user.role)) {
+  if (!["admin", "caretaker", "ORG_OWNER", "CARETAKER"].includes(req.user.role)) {
     return res.status(403).json({ error: "Unauthorized" });
   }
 
@@ -80,29 +81,76 @@ router.post("/", authenticate, async (req, res) => {
     });
   }
 
+  if (!mongoose.Types.ObjectId.isValid(propertyId) || !mongoose.Types.ObjectId.isValid(unitId) || !mongoose.Types.ObjectId.isValid(user)) {
+    return res.status(400).json({ error: "Valid user, propertyId, and unitId are required" });
+  }
+
+  const session = await mongoose.startSession();
   try {
     const exists = await Tenant.findOne({ email });
     if (exists) {
       return res.status(400).json({ error: "A tenant with that email already exists" });
     }
 
-    const tenant = await Tenant.create({
-      organizationId: req.user.organizationId,
-      user, name, email, phone, idNumber,
-      propertyId, unitId, unitType, leasePeriod,
-      rentAmount, paymentStatus
-    });
+    const linkedUser = await User.findById(user);
+    if (!linkedUser) {
+      return res.status(400).json({ error: "Tenant user account not found" });
+    }
 
-    await Unit.findByIdAndUpdate(unitId, {
-      tenant: user,
-      isOccupied: true,
-      status: "OCCUPIED"
+    let tenant;
+    await session.withTransaction(async () => {
+      const vacantUnit = await Unit.findOne({
+        _id: unitId,
+        property: propertyId,
+        status: "VACANT",
+        isOccupied: false
+      }).session(session);
+      if (!vacantUnit) {
+        const error = new Error("The selected unit does not belong to this property or is not vacant");
+        error.status = 409;
+        throw error;
+      }
+
+      [tenant] = await Tenant.create([{
+        organizationId: req.user.organizationId,
+        user, name, email, phone, idNumber,
+        propertyId, unitId, unitType, leasePeriod,
+        rentAmount, paymentStatus
+      }], { session });
+
+      const unitUpdate = await Unit.collection.updateOne(
+        {
+          _id: new mongoose.Types.ObjectId(unitId),
+          property: new mongoose.Types.ObjectId(propertyId),
+          organizationId: new mongoose.Types.ObjectId(req.user.organizationId),
+          status: "VACANT",
+          isOccupied: false
+        },
+        {
+          $set: {
+            tenant: new mongoose.Types.ObjectId(user),
+            currentTenantId: tenant._id,
+            isOccupied: true,
+            status: "OCCUPIED"
+          }
+        },
+        { session }
+      );
+      if (unitUpdate.modifiedCount !== 1) {
+        const error = new Error("The selected unit is no longer vacant");
+        error.status = 409;
+        throw error;
+      }
     });
 
     res.status(201).json(tenant);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: "Could not create tenant" });
+    res.status(err.status || (err.code === 11000 ? 409 : 500)).json({
+      error: err.status || err.code === 11000 ? err.message : "Could not create tenant"
+    });
+  } finally {
+    await session.endSession();
   }
 });
 

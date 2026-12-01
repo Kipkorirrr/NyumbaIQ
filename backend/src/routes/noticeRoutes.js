@@ -1,9 +1,35 @@
 import express from "express";
+import mongoose from "mongoose";
 import Notice from "../models/Notice.js";
 import { authenticate } from "../middleware/auth.js";
 import Tenant from "../models/Tenant.js";
+import Property from "../models/Property.js";
+import User from "../models/User.js";
 
 const router = express.Router();
+const getRoleLabel = role => ({
+  ORG_OWNER: "Landlord",
+  ADMIN: "Landlord",
+  CARETAKER: "Caretaker",
+  TENANT: "Tenant",
+  SUPER_ADMIN: "Super Admin"
+}[String(role || "").toUpperCase()] || role || "Landlord");
+
+function getSenderFields(notice, senderById) {
+  const populatedSender = notice.senderId && typeof notice.senderId === "object"
+    ? notice.senderId
+    : null;
+  const senderId = populatedSender?._id || notice.senderId ||
+    (mongoose.Types.ObjectId.isValid(notice.sender) ? notice.sender : null);
+  const senderUser = populatedSender || (senderId ? senderById.get(String(senderId)) : null);
+  const senderName = senderUser?.name ||
+    (mongoose.Types.ObjectId.isValid(notice.sender) ? "Property staff" : notice.sender) ||
+    "Landlord";
+  return {
+    senderName,
+    senderRole: getRoleLabel(senderUser?.role || notice.senderRole)
+  };
+}
 
 // Create a notice (admin or caretaker only)
 router.post("/", authenticate, async (req, res) => {
@@ -18,50 +44,97 @@ router.post("/", authenticate, async (req, res) => {
 
   if (["caretaker", "CARETAKER"].includes(user.role)) {
     senderLabel = user.name || "Caretaker";
-    if (!property || !user.property || user.property.toString() !== property) {
+    const assignedPropertyIds = [
+      ...(user.propertyIds || []),
+      user.property
+    ].filter(Boolean).map(String);
+    if (!property || !assignedPropertyIds.includes(String(property))) {
       return res.status(403).json({ error: "Unauthorized property access" });
     }
   } else if (!["admin", "ORG_OWNER", "SUPER_ADMIN"].includes(user.role)) {
     return res.status(403).json({ error: "Only admin/caretaker can send notices" });
   }
 
-  const notice = await Notice.create({
-    content,
-    sender: senderLabel,
-    organizationId: user.organizationId,
-    property: property || null
-  });
-
-  res.json({ message: "Notice sent successfully!", notice });
+  try {
+    const notice = await Notice.create({
+      content,
+      sender: senderLabel,
+      organizationId: user.organizationId,
+      property: property || null
+    });
+    await Notice.collection.updateOne(
+      { _id: notice._id },
+      { $set: { senderId: user._id, senderRole: user.role } }
+    );
+    const senderName = user.name || senderLabel;
+    const senderRole = getRoleLabel(user.role);
+    res.json({
+      message: "Notice sent successfully!",
+      notice: { ...notice.toObject(), senderId: user._id, senderName, senderRole },
+      senderName,
+      senderRole
+    });
+  } catch (error) {
+    console.error("Create notice error:", error);
+    res.status(500).json({ error: "Failed to send notice" });
+  }
 });
 
 // Get notices relevant to current user
 router.get("/", authenticate, async (req, res) => {
   const user = req.user;
 
-  // Auto-delete notices older than 2 months
-  const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - 2);
-  await Notice.deleteMany({ createdAt: { $lt: cutoff } });
+  try {
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - 2);
+    await Notice.deleteMany({ createdAt: { $lt: cutoff } });
 
-  let query = {};
-
-  if (["tenant", "TENANT"].includes(user.role)) {
-    const tenant = await Tenant.findOne({ user: user._id });
-    if (tenant?.propertyId) {
-      query = { $or: [{ property: tenant.propertyId }, { property: null }] };
+    let propertyIds = [];
+    if (["tenant", "TENANT"].includes(user.role)) {
+      const tenant = await Tenant.findOne({ user: user._id }).select("propertyId");
+      if (tenant?.propertyId) propertyIds = [String(tenant.propertyId)];
+    } else if (["caretaker", "CARETAKER"].includes(user.role)) {
+      const properties = await Property.find({
+        $or: [
+          { caretaker: user._id },
+          { _id: { $in: user.propertyIds || [] } }
+        ]
+      }).select("_id");
+      propertyIds = properties.map(property => String(property._id));
+    } else if (["admin", "ORG_OWNER", "SUPER_ADMIN"].includes(user.role)) {
+      const properties = await Property.find({}).select("_id");
+      propertyIds = properties.map(property => String(property._id));
     } else {
-      query = { property: null };
+      return res.status(403).json({ error: "Unauthorized" });
     }
-  } else if (["caretaker", "CARETAKER"].includes(user.role)) {
-    query = { $or: [{ property: user.property }, { property: null }] };
+
+    const notices = await Notice.find({ property: { $in: propertyIds } })
+      .populate("property")
+      .populate({
+        path: "senderId",
+        model: User,
+        select: "name role",
+        strictPopulate: false
+      })
+      .sort({ createdAt: -1 })
+      .lean();
+    const senderIds = notices
+      .map(notice => notice.senderId?._id || notice.senderId ||
+        (mongoose.Types.ObjectId.isValid(notice.sender) ? notice.sender : null))
+      .filter(Boolean);
+    const senderUsers = senderIds.length
+      ? await User.find({ _id: { $in: senderIds } }).select("name role").lean()
+      : [];
+    const senderById = new Map(senderUsers.map(sender => [String(sender._id), sender]));
+
+    res.json(notices.map(notice => ({
+      ...notice,
+      ...getSenderFields(notice, senderById)
+    })));
+  } catch (error) {
+    console.error("Fetch notices error:", error);
+    res.status(500).json({ error: "Could not fetch notices" });
   }
-
-  const notices = await Notice.find(query)
-    .populate("property")
-    .sort({ createdAt: -1 });
-
-  res.json(notices);
 });
 
 // Mark notice as read

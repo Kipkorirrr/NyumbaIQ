@@ -31,20 +31,49 @@ import ApartmentRoundedIcon from "@mui/icons-material/ApartmentRounded";
 import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
 import PaymentsRoundedIcon from "@mui/icons-material/PaymentsRounded";
 import ReceiptLongRoundedIcon from "@mui/icons-material/ReceiptLongRounded";
+import L from "leaflet";
+import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
 import { useNavigate } from "react-router-dom";
 import api from "../api";
 import { useAuth } from "../context/AuthContext";
 import DashboardMetricCard from "../components/DashboardMetricCard";
 
-const unitTypes = ["Bedsitter", "1-Bed", "2-Bed", "3-Bed"];
+const unitTypes = ["Bedsitter", "Studio", "1-Bedroom", "2-Bedroom", "3-Bedroom", "Commercial"];
+const defaultLocation = { latitude: "-0.5667", longitude: "37.2833" };
 const amenityOptions = ["Secure parking", "24/7 security", "Water storage", "Backup generator", "Lift", "Garden", "Gym", "CCTV"];
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 const emptyProperty = {
-  name: "", city: "", neighborhood: "", description: "", latitude: "", longitude: "",
-  unitCount: "1", unitType: "1-Bed", monthlyRent: "", whatsappNumber: "", amenities: [], photos: []
+  name: "", city: "", neighborhood: "", description: "",
+  ...defaultLocation,
+  unitMix: [{ unitType: "1-Bedroom", count: "1", monthlyRent: "" }],
+  whatsappNumber: "", amenities: [], photos: []
 };
 const emptyCaretaker = { name: "", email: "", phone: "", password: "", propertyIds: [] };
-const emptyTenant = { name: "", email: "", phone: "", idNumber: "", password: "", propertyId: "", unitId: "", leasePeriod: "12" };
+const emptyTenant = { name: "", email: "", phone: "", idNumber: "", password: "", propertyId: "", unitId: "", rentAmount: "", leasePeriod: "12" };
+const pinIcon = L.divIcon({
+  className: "",
+  html: '<span style="display:block;width:18px;height:18px;border:3px solid white;border-radius:50%;background:#1976d2;box-shadow:0 1px 5px #333"></span>',
+  iconSize: [18, 18],
+  iconAnchor: [9, 9]
+});
+
+function MapLocationPicker({ position, onChange }) {
+  const map = useMap();
+  useMapEvents({
+    click(event) {
+      onChange({ latitude: event.latlng.lat.toFixed(6), longitude: event.latlng.lng.toFixed(6) });
+    }
+  });
+  useEffect(() => { map.setView(position); }, [map, position]);
+  return <Marker position={position} icon={pinIcon} />;
+}
+
+function attachmentUrl(path) {
+  if (!path || !path.startsWith("/uploads")) return path;
+  const apiBase = process.env.REACT_APP_API_BASE_URL || process.env.REACT_APP_API_URL || window.location.origin;
+  return `${apiBase.replace(/\/api\/?$/, "").replace(/\/$/, "")}${path}`;
+}
 
 function SectionTitle({ title, description, action }) {
   return (
@@ -67,6 +96,7 @@ export default function LandlordDashboard() {
   const [summary, setSummary] = useState(null);
   const [leads, setLeads] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
+  const [notices, setNotices] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +115,7 @@ export default function LandlordDashboard() {
   const [saving, setSaving] = useState(false);
   const [feedbackSaving, setFeedbackSaving] = useState("");
   const [dismissedInsights, setDismissedInsights] = useState(() => new Set());
+  const [maintenancePreview, setMaintenancePreview] = useState("");
 
   const loadWorkspace = useCallback(async (background = false) => {
     if (background) setRefreshing(true);
@@ -97,7 +128,8 @@ export default function LandlordDashboard() {
       api.get("/maintenance"),
       api.get("/expenses"),
       api.get(`/admin/tenants/payments?month=${month}`),
-      api.get("/units")
+      api.get("/units"),
+      api.get("/notices")
     ]);
 
     const failed = [];
@@ -115,6 +147,8 @@ export default function LandlordDashboard() {
     else failed.push("payments");
     if (requests[6].status === "fulfilled") setUnits(requests[6].value.data || []);
     else failed.push("units");
+    if (requests[7].status === "fulfilled") setNotices(Array.isArray(requests[7].value.data) ? requests[7].value.data : []);
+    else failed.push("notices");
     if (failed.length) setLoadError(`Some workspace data could not be loaded: ${failed.join(", ")}.`);
     setLoading(false);
     setRefreshing(false);
@@ -157,10 +191,38 @@ export default function LandlordDashboard() {
   const visibleRiskScores = riskScores.filter(score => !dismissedInsights.has(`TENANT_RISK-${score.tenantId}`));
   const visibleFlaggedExpenses = flaggedExpenses.filter(expense => !dismissedInsights.has(`EXPENSE_ANOMALY-${expense._id}`));
   const visibleMaintenanceInsights = maintenanceInsights.filter(request => !dismissedInsights.has(`MAINTENANCE_TRIAGE-${request._id}`));
+  const mapPosition = useMemo(() => [
+    Number(propertyForm.latitude) || Number(defaultLocation.latitude),
+    Number(propertyForm.longitude) || Number(defaultLocation.longitude)
+  ], [propertyForm.latitude, propertyForm.longitude]);
 
   const notifySuccess = message => {
     setSuccess(message);
     window.setTimeout(() => setSuccess(""), 5000);
+  };
+
+  const updateUnitMix = (index, key, value) => {
+    setPropertyForm(current => ({
+      ...current,
+      unitMix: current.unitMix.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [key]: value } : item
+      )
+    }));
+  };
+
+  const useMyLocation = () => {
+    if (!navigator.geolocation) {
+      setFormError("Location access is not available in this browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      position => setPropertyForm(current => ({
+        ...current,
+        latitude: position.coords.latitude.toFixed(6),
+        longitude: position.coords.longitude.toFixed(6)
+      })),
+      () => setFormError("Could not access your location. Choose a point on the map instead.")
+    );
   };
 
   const submitProperty = async event => {
@@ -176,9 +238,11 @@ export default function LandlordDashboard() {
     data.append("longitude", propertyForm.longitude);
     data.append("whatsappNumber", propertyForm.whatsappNumber);
     data.append("amenities", JSON.stringify(propertyForm.amenities));
-    data.append("unitCount", propertyForm.unitCount);
-    data.append("unitType", propertyForm.unitType);
-    data.append("monthlyRent", propertyForm.monthlyRent);
+    data.append("unitMix", JSON.stringify(propertyForm.unitMix.map(item => ({
+      ...item,
+      count: Number(item.count),
+      monthlyRent: Number(item.monthlyRent)
+    }))));
     data.append("publicListing", "true");
     data.append("isPublicListed", "true");
     if (propertyForm.photos[0]) data.append("coverImage", propertyForm.photos[0]);
@@ -227,7 +291,7 @@ export default function LandlordDashboard() {
       await api.post("/auth/create-tenant", {
         ...tenantForm,
         unitType: unit.unitType || (unit.bedrooms === 0 ? "Bedsitter" : `${unit.bedrooms}-Bed`),
-        rentAmount: Number(unit.monthlyRent || unit.rentAmount || 0),
+        rentAmount: Number(tenantForm.rentAmount || unit.monthlyRent || unit.rentAmount || 0),
         paymentStatus: "Pending"
       });
       setTenantOpen(false);
@@ -412,9 +476,41 @@ export default function LandlordDashboard() {
                     </Stack>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>{request.description}</Typography>
                     {request.aiCategory && <Typography variant="caption" color="text.secondary">AI: {request.aiCategory} · severity {request.aiSeverityScore}/10</Typography>}
+                    {!!request.photos?.length && (
+                      <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                        {request.photos.map((photo, index) => {
+                          const src = attachmentUrl(photo);
+                          return (
+                            <Box
+                              component="img"
+                              key={`${request._id}-photo-${index}`}
+                              src={src}
+                              alt={`Maintenance attachment ${index + 1}`}
+                              onClick={() => setMaintenancePreview(src)}
+                              sx={{ width: 64, height: 64, objectFit: "cover", borderRadius: 1, cursor: "pointer" }}
+                            />
+                          );
+                        })}
+                      </Stack>
+                    )}
                   </Box>
                 ))}
                 {!maintenanceInsights.length && <Typography color="text.secondary">No maintenance reports yet.</Typography>}
+              </Stack>
+            </Paper>
+            <Paper sx={{ p: 2.5, mt: 2.5, border: 1, borderColor: "divider" }}>
+              <SectionTitle title="Property notices" description="Notices shared with your residents and caretakers." />
+              <Stack spacing={1}>
+                {notices.slice(0, 5).map(notice => (
+                  <Box key={notice._id} sx={{ p: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}>
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: .5 }}>
+                      <Typography fontWeight={750}>{notice.senderName || "Property staff"}</Typography>
+                      <Chip size="small" label={notice.senderRole || "Staff"} />
+                    </Stack>
+                    <Typography variant="body2">{notice.content}</Typography>
+                  </Box>
+                ))}
+                {!notices.length && <Typography color="text.secondary">No notices yet.</Typography>}
               </Stack>
             </Paper>
           </Grid>
@@ -430,17 +526,77 @@ export default function LandlordDashboard() {
                 <Grid size={{ xs: 12, sm: 6 }}><TextField label="City / Town" required fullWidth value={propertyForm.city} onChange={event => setPropertyForm({ ...propertyForm, city: event.target.value })} /></Grid>
                 <Grid size={{ xs: 12 }}><TextField label="Neighborhood / address" fullWidth value={propertyForm.neighborhood} onChange={event => setPropertyForm({ ...propertyForm, neighborhood: event.target.value })} /></Grid>
                 <Grid size={{ xs: 12 }}><TextField label="Description" multiline minRows={2} fullWidth value={propertyForm.description} onChange={event => setPropertyForm({ ...propertyForm, description: event.target.value })} /></Grid>
-                <Grid size={{ xs: 6 }}><TextField label="Latitude" type="number" inputProps={{ step: "any" }} fullWidth value={propertyForm.latitude} onChange={event => setPropertyForm({ ...propertyForm, latitude: event.target.value })} /></Grid>
-                <Grid size={{ xs: 6 }}><TextField label="Longitude" type="number" inputProps={{ step: "any" }} fullWidth value={propertyForm.longitude} onChange={event => setPropertyForm({ ...propertyForm, longitude: event.target.value })} /></Grid>
-                <Grid size={{ xs: 12, sm: 4 }}><TextField label="Number of units to generate" type="number" required inputProps={{ min: 1, max: 100 }} fullWidth value={propertyForm.unitCount} onChange={event => setPropertyForm({ ...propertyForm, unitCount: event.target.value })} /></Grid>
-                <Grid size={{ xs: 12, sm: 4 }}>
-                  <FormControl fullWidth><InputLabel id="new-unit-type-label">Unit type</InputLabel>
-                    <Select labelId="new-unit-type-label" label="Unit type" value={propertyForm.unitType} onChange={event => setPropertyForm({ ...propertyForm, unitType: event.target.value })}>
-                      {unitTypes.map(type => <MenuItem key={type} value={type}>{type}</MenuItem>)}
-                    </Select>
-                  </FormControl>
+                <Grid size={{ xs: 12 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+                    <Typography fontWeight={750}>Pin property location</Typography>
+                    <Button onClick={useMyLocation}>Use My Location</Button>
+                  </Stack>
+                  <MapContainer center={mapPosition} zoom={15} style={{ height: 320, width: "100%", borderRadius: 12 }}>
+                    <TileLayer
+                      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    />
+                    <MapLocationPicker
+                      position={mapPosition}
+                      onChange={location => setPropertyForm(current => ({ ...current, ...location }))}
+                    />
+                  </MapContainer>
+                  <Typography variant="caption" color="text.secondary">
+                    Selected coordinates: {propertyForm.latitude}, {propertyForm.longitude}
+                  </Typography>
                 </Grid>
-                <Grid size={{ xs: 12, sm: 4 }}><TextField label="Monthly rent (KES)" type="number" required inputProps={{ min: 1 }} fullWidth value={propertyForm.monthlyRent} onChange={event => setPropertyForm({ ...propertyForm, monthlyRent: event.target.value })} /></Grid>
+                <Grid size={{ xs: 12 }}>
+                  <Typography fontWeight={750} sx={{ mb: 1 }}>Unit types and monthly rent</Typography>
+                  <Stack spacing={1.5}>
+                    {propertyForm.unitMix.map((mix, index) => (
+                      <Stack key={index} direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
+                        <TextField
+                          select
+                          label="Unit type"
+                          required
+                          value={mix.unitType}
+                          onChange={event => updateUnitMix(index, "unitType", event.target.value)}
+                          sx={{ flex: 2 }}
+                        >
+                          {unitTypes.map(type => <MenuItem key={type} value={type}>{type}</MenuItem>)}
+                        </TextField>
+                        <TextField
+                          label="Number of units"
+                          type="number"
+                          required
+                          inputProps={{ min: 1, max: 100 }}
+                          value={mix.count}
+                          onChange={event => updateUnitMix(index, "count", event.target.value)}
+                          sx={{ flex: 1 }}
+                        />
+                        <TextField
+                          label="Monthly rent (KES)"
+                          type="number"
+                          required
+                          inputProps={{ min: 1 }}
+                          value={mix.monthlyRent}
+                          onChange={event => updateUnitMix(index, "monthlyRent", event.target.value)}
+                          sx={{ flex: 1 }}
+                        />
+                        {propertyForm.unitMix.length > 1 && (
+                          <Button color="error" onClick={() => setPropertyForm(current => ({
+                            ...current,
+                            unitMix: current.unitMix.filter((_item, itemIndex) => itemIndex !== index)
+                          }))}>Remove</Button>
+                        )}
+                      </Stack>
+                    ))}
+                    <Button
+                      variant="outlined"
+                      onClick={() => setPropertyForm(current => ({
+                        ...current,
+                        unitMix: [...current.unitMix, { unitType: "Studio", count: "1", monthlyRent: "" }]
+                      }))}
+                    >
+                      Add unit type
+                    </Button>
+                  </Stack>
+                </Grid>
                 <Grid size={{ xs: 12 }}><TextField label="Property WhatsApp (optional)" fullWidth value={propertyForm.whatsappNumber} onChange={event => setPropertyForm({ ...propertyForm, whatsappNumber: event.target.value })} /></Grid>
               </Grid>
               <Box>
@@ -523,18 +679,26 @@ export default function LandlordDashboard() {
               <TextField label="Temporary password" type="password" required inputProps={{ minLength: 8 }} value={tenantForm.password} onChange={event => setTenantForm({ ...tenantForm, password: event.target.value })} />
               <FormControl fullWidth required>
                 <InputLabel id="tenant-property-label">Property</InputLabel>
-                <Select labelId="tenant-property-label" label="Property" value={tenantForm.propertyId} onChange={event => setTenantForm({ ...tenantForm, propertyId: event.target.value, unitId: "" })}>
+                <Select labelId="tenant-property-label" label="Property" value={tenantForm.propertyId} onChange={event => setTenantForm({ ...tenantForm, propertyId: event.target.value, unitId: "", rentAmount: "" })}>
                   {properties.map(property => <MenuItem key={property._id} value={property._id}>{property.name}</MenuItem>)}
                 </Select>
               </FormControl>
               <FormControl fullWidth required disabled={!tenantForm.propertyId || vacantLoading || !vacantUnits.length}>
                 <InputLabel id="tenant-unit-label">Vacant unit</InputLabel>
-                <Select labelId="tenant-unit-label" label="Vacant unit" value={tenantForm.unitId} onChange={event => setTenantForm({ ...tenantForm, unitId: event.target.value })}>
+                <Select labelId="tenant-unit-label" label="Vacant unit" value={tenantForm.unitId} onChange={event => {
+                  const unit = vacantUnits.find(candidate => String(candidate._id) === String(event.target.value));
+                  setTenantForm({
+                    ...tenantForm,
+                    unitId: event.target.value,
+                    rentAmount: String(unit?.monthlyRent || unit?.rentAmount || "")
+                  });
+                }}>
                   {vacantUnits.map(unit => <MenuItem key={unit._id} value={unit._id}>Unit {unit.number} · {unit.unitType || `${unit.bedrooms || 0} bedroom`} · KES {Number(unit.monthlyRent || unit.rentAmount || 0).toLocaleString()}</MenuItem>)}
                 </Select>
               </FormControl>
               {vacantLoading && <CircularProgress size={24} />}
               {tenantForm.propertyId && !vacantLoading && !vacantUnits.length && <Alert severity="info">There are no vacant units at this property.</Alert>}
+              <TextField label="Monthly rent (KES)" type="number" value={tenantForm.rentAmount} InputProps={{ readOnly: true }} />
               <TextField label="Lease period (months)" type="number" required inputProps={{ min: 1 }} value={tenantForm.leasePeriod} onChange={event => setTenantForm({ ...tenantForm, leasePeriod: event.target.value })} />
             </Stack>
           </DialogContent>
@@ -543,6 +707,18 @@ export default function LandlordDashboard() {
             <Button type="submit" variant="contained" disabled={saving || !vacantUnits.length}>{saving ? "Registering…" : "Create tenant account"}</Button>
           </DialogActions>
         </Box>
+      </Dialog>
+      <Dialog open={Boolean(maintenancePreview)} onClose={() => setMaintenancePreview("")} maxWidth="lg" fullWidth>
+        <DialogContent sx={{ p: 1 }}>
+          {maintenancePreview && (
+            <Box
+              component="img"
+              src={maintenancePreview}
+              alt="Maintenance attachment preview"
+              sx={{ display: "block", width: "100%", maxHeight: "85vh", objectFit: "contain" }}
+            />
+          )}
+        </DialogContent>
       </Dialog>
     </Box>
   );

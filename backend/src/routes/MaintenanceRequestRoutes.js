@@ -7,7 +7,7 @@ import User from "../models/User.js";
 import Notice from "../models/Notice.js";
 import { triageMaintenance } from "../services/aiClient.js";
 import { sendEmail } from "../services/notificationService.js";
-import { createUploadMiddleware, getPublicFileUrl } from "../services/storageService.js";
+import { createUploadMiddleware } from "../services/storageService.js";
 
 const router = express.Router();
 const upload = createUploadMiddleware("maintenance", "photos", 5);
@@ -24,7 +24,7 @@ router.post("/", authenticate, requirePermission("maintenance:self"), upload, as
     if (!description) return res.status(400).json({ error: "Description required" });
 
     const photoPaths = req.files?.map(file =>
-      getPublicFileUrl("maintenance", file.filename)
+      `/uploads/maintenance/${encodeURIComponent(file.filename)}`.replace(/\\/g, "/")
     ) || [];
 
     const request = await MaintenanceRequest.create({

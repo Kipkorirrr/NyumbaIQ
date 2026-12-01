@@ -33,15 +33,45 @@ router.post('/', authenticate, propertyUpload, async (req, res) => {
     if (req.user.role !== "ORG_OWNER") {
       return res.status(403).json({ error: "Only landlords can create properties" });
     }
-    const unitCount = req.body.unitCount === undefined ? 0 : Number(req.body.unitCount);
-    const monthlyRent = Number(req.body.monthlyRent);
-    const unitType = req.body.unitType;
-    const validUnitTypes = ["Bedsitter", "1-Bed", "2-Bed", "3-Bed"];
-    if (!Number.isInteger(unitCount) || unitCount < 0 || unitCount > 100) {
-      return res.status(400).json({ error: "Unit count must be between 0 and 100" });
+    const unitTypeConfig = {
+      Bedsitter: { prefix: "BS", bedrooms: 0 },
+      Studio: { prefix: "ST", bedrooms: 0 },
+      "1-Bedroom": { prefix: "1B", bedrooms: 1 },
+      "2-Bedroom": { prefix: "2B", bedrooms: 2 },
+      "3-Bedroom": { prefix: "3B", bedrooms: 3 },
+      Commercial: { prefix: "COM", bedrooms: 0 },
+      "1-Bed": { prefix: "1B", bedrooms: 1 },
+      "2-Bed": { prefix: "2B", bedrooms: 2 },
+      "3-Bed": { prefix: "3B", bedrooms: 3 }
+    };
+    let submittedUnitMix = req.body.unitMix;
+    if (typeof submittedUnitMix === "string") {
+      submittedUnitMix = JSON.parse(submittedUnitMix);
     }
-    if (unitCount && (!validUnitTypes.includes(unitType) || !Number.isFinite(monthlyRent) || monthlyRent <= 0)) {
-      return res.status(400).json({ error: "A valid unit type and monthly rent are required to generate units" });
+    if (submittedUnitMix === undefined) {
+      const count = req.body.unitCount === undefined ? 0 : Number(req.body.unitCount);
+      submittedUnitMix = count > 0
+        ? [{ unitType: req.body.unitType, count, monthlyRent: Number(req.body.monthlyRent) }]
+        : [];
+    }
+    if (!Array.isArray(submittedUnitMix)) {
+      return res.status(400).json({ error: "unitMix must be a list of unit type, count, and monthly rent entries" });
+    }
+
+    const unitMix = submittedUnitMix.map(entry => ({
+      unitType: String(entry?.unitType || ""),
+      count: Number(entry?.count),
+      monthlyRent: Number(entry?.monthlyRent)
+    }));
+    if (unitMix.some(entry =>
+      !unitTypeConfig[entry.unitType] ||
+      !Number.isInteger(entry.count) || entry.count < 1 ||
+      !Number.isFinite(entry.monthlyRent) || entry.monthlyRent <= 0
+    )) {
+      return res.status(400).json({ error: "Each unit type needs a supported type, positive whole count, and positive monthly rent" });
+    }
+    if (unitMix.reduce((total, entry) => total + entry.count, 0) > 100) {
+      return res.status(400).json({ error: "A property can generate at most 100 units" });
     }
 
     let amenities = [];
@@ -60,6 +90,7 @@ router.post('/', authenticate, propertyUpload, async (req, res) => {
       description: req.body.description || "",
       whatsappNumber: req.body.whatsappNumber || "",
       amenities,
+      unitMix,
       location: {
         latitude: req.body.latitude ? Number(req.body.latitude) : null,
         longitude: req.body.longitude ? Number(req.body.longitude) : null
@@ -76,22 +107,25 @@ router.post('/', authenticate, propertyUpload, async (req, res) => {
     session.startTransaction();
     await property.save({ session });
 
-    if (unitCount > 0) {
-      const bedrooms = { Bedsitter: 0, "1-Bed": 1, "2-Bed": 2, "3-Bed": 3 }[unitType];
-      await Unit.insertMany(
-        Array.from({ length: unitCount }, (_value, index) => ({
+    if (unitMix.length) {
+      const unitNumberCounts = new Map();
+      const units = unitMix.flatMap(mix => {
+        const { prefix, bedrooms } = unitTypeConfig[mix.unitType];
+        const firstNumber = unitNumberCounts.get(prefix) || 0;
+        unitNumberCounts.set(prefix, firstNumber + mix.count);
+        return Array.from({ length: mix.count }, (_value, index) => ({
           organizationId: req.user.organizationId,
           property: property._id,
-          number: `${unitType}-${String(index + 1).padStart(3, "0")}`,
-          unitType,
+          number: `${prefix}-${String(firstNumber + index + 1).padStart(2, "0")}`,
+          unitType: mix.unitType,
           bedrooms,
-          monthlyRent,
-          rentAmount: String(monthlyRent),
+          monthlyRent: mix.monthlyRent,
+          rentAmount: String(mix.monthlyRent),
           isOccupied: false,
           status: "VACANT"
-        })),
-        { session }
-      );
+        }));
+      });
+      await Unit.collection.insertMany(units, { session });
     }
     await session.commitTransaction();
     res.status(201).json(property);

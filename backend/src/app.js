@@ -51,7 +51,9 @@ app.use(cors({
 
 app.use(express.json({ limit: "10mb" }));
 app.use(morgan("dev"));
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+app.use("/uploads", cors({ origin: allowedOrigins }), express.static(path.resolve("uploads"), {
+  setHeaders: response => response.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
+}));
 
 // 🔐 Public + Auth Routes
 app.use("/api/auth", authRoutes);
