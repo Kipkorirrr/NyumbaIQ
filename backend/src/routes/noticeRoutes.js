@@ -16,10 +16,10 @@ const getRoleLabel = role => ({
 }[String(role || "").toUpperCase()] || role || "Landlord");
 
 function getSenderFields(notice, senderById) {
-  const populatedSender = notice.senderId && typeof notice.senderId === "object"
+  const populatedSender = notice.senderId && typeof notice.senderId === "object" && notice.senderId.name
     ? notice.senderId
     : null;
-  const senderId = populatedSender?._id || notice.senderId ||
+  const senderId = populatedSender?._id || notice.senderId?._id || notice.senderId ||
     (mongoose.Types.ObjectId.isValid(notice.sender) ? notice.sender : null);
   const senderUser = populatedSender || (senderId ? senderById.get(String(senderId)) : null);
   const senderName = senderUser?.name ||
@@ -66,11 +66,19 @@ router.post("/", authenticate, async (req, res) => {
       { _id: notice._id },
       { $set: { senderId: user._id, senderRole: user.role } }
     );
+    const populatedNotice = await Notice.findById(notice._id)
+      .populate({
+        path: "senderId",
+        model: User,
+        select: "name role",
+        strictPopulate: false
+      })
+      .lean();
     const senderName = user.name || senderLabel;
     const senderRole = getRoleLabel(user.role);
     res.json({
       message: "Notice sent successfully!",
-      notice: { ...notice.toObject(), senderId: user._id, senderName, senderRole },
+      notice: { ...(populatedNotice || notice.toObject()), senderId: populatedNotice?.senderId || user._id, senderName, senderRole },
       senderName,
       senderRole
     });

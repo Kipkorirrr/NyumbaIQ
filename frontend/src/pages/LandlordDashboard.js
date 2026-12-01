@@ -60,13 +60,15 @@ const pinIcon = L.divIcon({
 
 function MapLocationPicker({ position, onChange }) {
   const map = useMap();
+  const latitude = position[0];
+  const longitude = position[1];
   useMapEvents({
     click(event) {
       onChange({ latitude: event.latlng.lat.toFixed(6), longitude: event.latlng.lng.toFixed(6) });
     }
   });
-  useEffect(() => { map.setView(position); }, [map, position]);
-  return <Marker position={position} icon={pinIcon} />;
+  useEffect(() => { map.setView([latitude, longitude]); }, [map, latitude, longitude]);
+  return <Marker position={[latitude, longitude]} icon={pinIcon} />;
 }
 
 function attachmentUrl(path) {
@@ -300,7 +302,7 @@ export default function LandlordDashboard() {
       notifySuccess("Tenant onboarded and unit marked occupied.");
       await loadWorkspace(true);
     } catch (error) {
-      setFormError(error.response?.data?.message || "Could not onboard tenant.");
+      setFormError(error.response?.data?.error || error.response?.data?.message || "Could not onboard tenant.");
     } finally {
       setSaving(false);
     }
@@ -679,7 +681,10 @@ export default function LandlordDashboard() {
               <TextField label="Temporary password" type="password" required inputProps={{ minLength: 8 }} value={tenantForm.password} onChange={event => setTenantForm({ ...tenantForm, password: event.target.value })} />
               <FormControl fullWidth required>
                 <InputLabel id="tenant-property-label">Property</InputLabel>
-                <Select labelId="tenant-property-label" label="Property" value={tenantForm.propertyId} onChange={event => setTenantForm({ ...tenantForm, propertyId: event.target.value, unitId: "", rentAmount: "" })}>
+                <Select labelId="tenant-property-label" label="Property" value={tenantForm.propertyId} onChange={event => {
+                  setVacantUnits([]);
+                  setTenantForm({ ...tenantForm, propertyId: event.target.value, unitId: "", rentAmount: "" });
+                }}>
                   {properties.map(property => <MenuItem key={property._id} value={property._id}>{property.name}</MenuItem>)}
                 </Select>
               </FormControl>

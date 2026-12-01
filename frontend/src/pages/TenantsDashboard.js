@@ -95,6 +95,7 @@ export default function TenantsDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notices, setNotices] = useState([]);
   const [receipts, setReceipts] = useState([]);
   const [receiptError, setReceiptError] = useState("");
 
@@ -122,10 +123,15 @@ export default function TenantsDashboard() {
         headers: { Authorization: `Bearer ${token}` }
       })
       .then((res) => {
-        const unread = res.data.filter((n) => !n.readBy?.includes(user._id));
+        const receivedNotices = Array.isArray(res.data) ? res.data : [];
+        setNotices(receivedNotices);
+        const unread = receivedNotices.filter((n) => !n.readBy?.includes(user._id));
         setUnreadCount(unread.length);
       })
-      .catch(() => setUnreadCount(0));
+      .catch(() => {
+        setNotices([]);
+        setUnreadCount(0);
+      });
   }, [token, user]);
 
   useEffect(() => {
@@ -264,6 +270,21 @@ export default function TenantsDashboard() {
             ))}
           </Grid>
         </Box>
+        <Paper sx={{ p: 2.5, border: 1, borderColor: "divider", borderRadius: 3 }}>
+          <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>Property notices</Typography>
+          <Stack spacing={1}>
+            {notices.slice(0, 10).map(notice => (
+              <Box key={notice._id} sx={{ p: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: .5 }}>
+                  <Typography fontWeight={750}>{notice.senderName || "Property staff"}</Typography>
+                  <Chip size="small" label={notice.senderRole || "Staff"} />
+                </Stack>
+                <Typography variant="body2">{notice.content}</Typography>
+              </Box>
+            ))}
+            {!notices.length && <Typography color="text.secondary">No notices yet.</Typography>}
+          </Stack>
+        </Paper>
       </Container>
     </PageWrapper>
   );
