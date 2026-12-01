@@ -24,6 +24,7 @@ import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL } from "../api";
+import NyumbaIQLogo from "../components/NyumbaIQLogo";
 import { getPortalPath, hasActiveSession } from "../utils/portal";
 import { useAppTheme } from "../context/ThemeContext";
 
@@ -89,7 +90,9 @@ export default function Login() {
           justifyContent: "space-between",
           minHeight: 540
         }}>
-          <Typography component={Link} to="/" sx={{ fontSize: 22, color: "inherit", textDecoration: "none", fontWeight: 850 }}>NyumbaIQ</Typography>
+          <Box component={Link} to="/" sx={{ color: "inherit", textDecoration: "none", display: "inline-flex" }}>
+            <NyumbaIQLogo size={38} wordmarkColor="inherit" />
+          </Box>
           <Box>
             <Typography variant="h3" fontWeight={850} sx={{ lineHeight: 1.1, letterSpacing: "-.05em" }}>Your property, in better hands.</Typography>
             <Typography sx={{ mt: 2, color: "inherit", opacity: 0.76, lineHeight: 1.8 }}>
@@ -99,7 +102,9 @@ export default function Login() {
           <Typography variant="body2" sx={{ color: "inherit", opacity: 0.58 }}>Built for better property living in Kenya.</Typography>
         </Box>
         <Box sx={{ p: { xs: 3, sm: 5 }, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <Typography component={Link} to="/" sx={{ display: { md: "none" }, mb: 4, color: "text.primary", fontWeight: 850, fontSize: 22, textDecoration: "none" }}>NyumbaIQ</Typography>
+          <Box component={Link} to="/" sx={{ display: { md: "none" }, mb: 4, color: "text.primary", textDecoration: "none", alignSelf: "flex-start" }}>
+            <NyumbaIQLogo size={38} />
+          </Box>
           <Typography variant="overline" sx={{ color: "primary.dark", fontWeight: 850, letterSpacing: ".13em" }}>PORTAL ACCESS</Typography>
           <Typography variant="h4" fontWeight={850} sx={{ mt: .5, letterSpacing: "-.04em" }}>Welcome back</Typography>
           <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>Sign in to your NyumbaIQ workspace.</Typography>

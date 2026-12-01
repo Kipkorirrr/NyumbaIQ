@@ -31,10 +31,12 @@ import { useNavigate } from "react-router-dom";
 import api from "../api";
 import { useAuth } from "../context/AuthContext";
 import DashboardMetricCard from "../components/DashboardMetricCard";
+import ReceiptModal from "../components/ReceiptModal";
 import { sumCompletedRentPayments } from "../utils/dashboardMetrics";
 
 const isPaid = status => ["completed", "paid"].includes(String(status || "").toLowerCase());
 const emptyTenant = { name: "", email: "", phone: "", idNumber: "", password: "", propertyId: "", unitId: "", rentAmount: "", leasePeriod: "12" };
+const emptyPaymentConfig = { caretakerCanApprovePayments: false };
 const attachmentUrl = path => {
   if (!path || !path.startsWith("/uploads")) return path;
   const apiBase = process.env.REACT_APP_API_BASE_URL || process.env.REACT_APP_API_URL || window.location.origin;
@@ -47,6 +49,12 @@ export default function CaretakersDashboard() {
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [stats, setStats] = useState({});
   const [payments, setPayments] = useState([]);
+  const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [paymentConfig, setPaymentConfig] = useState(emptyPaymentConfig);
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [reviewingPayment, setReviewingPayment] = useState("");
+  const [receiptPayment, setReceiptPayment] = useState(null);
   const [properties, setProperties] = useState([]);
   const [maintenanceCount, setMaintenanceCount] = useState(0);
   const [maintenanceRequests, setMaintenanceRequests] = useState([]);
@@ -70,7 +78,9 @@ export default function CaretakersDashboard() {
       api.get(`/caretaker/payments?month=${month}`),
       api.get("/caretaker/properties"),
       api.get("/caretaker/maintenance-requests"),
-      api.get("/notices")
+      api.get("/notices"),
+      api.get("/payments?month=ALL&status=PENDING_APPROVAL"),
+      api.get("/payments/config")
     ]);
 
     const failures = [];
@@ -101,6 +111,10 @@ export default function CaretakersDashboard() {
     } else failures.push("maintenance requests");
     if (results[4].status === "fulfilled") setNotices(Array.isArray(results[4].value.data) ? results[4].value.data : []);
     else failures.push("notices");
+    if (results[5].status === "fulfilled") setPendingApprovals(Array.isArray(results[5].value.data) ? results[5].value.data : []);
+    else failures.push("payment approvals");
+    if (results[6].status === "fulfilled") setPaymentConfig(results[6].value.data.paymentConfig || emptyPaymentConfig);
+    else failures.push("payment settings");
     if (failures.length) setError(`Could not load ${failures.join(", ")}.`);
     setLoading(false);
   }, [month, user]);
@@ -153,6 +167,26 @@ export default function CaretakersDashboard() {
       setFormError(requestError.response?.data?.error || requestError.response?.data?.message || "Could not register tenant.");
     } finally {
       setSavingTenant(false);
+    }
+  };
+
+  const reviewPayment = async (decision, payment, reason = "") => {
+    if (!payment) return;
+    setReviewingPayment(String(payment._id));
+    setError("");
+    try {
+      await api.patch(`/payments/${payment._id}/review`, {
+        decision,
+        ...(decision === "REJECT" ? { rejectionReason: reason } : {})
+      });
+      setReviewTarget(null);
+      setRejectionReason("");
+      setSuccess(decision === "APPROVE" ? "Payment approved." : "Payment rejected.");
+      await loadDashboard();
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || "Could not review payment.");
+    } finally {
+      setReviewingPayment("");
     }
   };
 
@@ -219,6 +253,37 @@ export default function CaretakersDashboard() {
         <DashboardMetricCard icon={<BuildIcon />} label="Open Tickets" value={maintenanceCount} />
       </Box>
 
+      {paymentConfig.caretakerCanApprovePayments && (
+        <Paper sx={{ p: 2.5, mb: 3, border: 1, borderColor: "divider" }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+            <Box>
+              <Typography variant="h6" fontWeight={800}>Pending Approvals</Typography>
+              <Typography variant="body2" color="text.secondary">Review tenant M-Pesa SMS and proof submissions.</Typography>
+            </Box>
+            <Chip size="small" color={pendingApprovals.length ? "warning" : "default"} label={pendingApprovals.length} />
+          </Stack>
+          <Stack spacing={1}>
+            {pendingApprovals.map(payment => (
+              <Stack key={payment._id} direction={{ xs: "column", sm: "row" }} alignItems={{ sm: "center" }} justifyContent="space-between" spacing={1} sx={{ p: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}>
+                <Box>
+                  <Typography fontWeight={750}>{payment.tenant?.name || "Tenant"} · Unit {payment.unit?.number || "—"}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {payment.month} · {payment.mpesaReceiptNumber || "Proof image"} · KES {Number(payment.totalAmount || payment.amount || 0).toLocaleString()}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={1}>
+                  <Button size="small" color="error" disabled={Boolean(reviewingPayment)} onClick={() => { setReviewTarget(payment); setRejectionReason(""); }}>Reject</Button>
+                  <Button size="small" variant="contained" disabled={Boolean(reviewingPayment)} onClick={() => reviewPayment("APPROVE", payment)}>
+                    {reviewingPayment === String(payment._id) ? "Saving…" : "Approve"}
+                  </Button>
+                </Stack>
+              </Stack>
+            ))}
+            {!pendingApprovals.length && <Typography color="text.secondary">No payments are waiting for approval.</Typography>}
+          </Stack>
+        </Paper>
+      )}
+
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" }, gap: 2.5 }}>
         <Paper sx={{ p: 2.5, border: 1, borderColor: "divider" }}>
           <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>Quick actions</Typography>
@@ -258,6 +323,7 @@ export default function CaretakersDashboard() {
                 <Stack alignItems="flex-end" spacing={.5} flexShrink={0}>
                   <Typography fontWeight={750}>KES {Number(payment.totalAmount || payment.amount || 0).toLocaleString()}</Typography>
                   <Chip size="small" label={isPaid(payment.status) ? "Paid" : payment.status || "Pending"} color={isPaid(payment.status) ? "success" : "warning"} />
+                  {isPaid(payment.status) && <Button size="small" onClick={() => setReceiptPayment(payment)}>View Receipt</Button>}
                 </Stack>
               </Stack>
             ))}
@@ -363,11 +429,45 @@ export default function CaretakersDashboard() {
           </DialogActions>
         </Box>
       </Dialog>
+      <Dialog open={Boolean(reviewTarget)} onClose={() => !reviewingPayment && setReviewTarget(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Reject payment proof</DialogTitle>
+        <Box component="form" onSubmit={event => {
+          event.preventDefault();
+          reviewPayment("REJECT", reviewTarget, rejectionReason);
+        }}>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {reviewTarget?.tenant?.name || "Tenant"} · {reviewTarget?.month}
+            </Typography>
+            <TextField
+              label="Reason"
+              required
+              fullWidth
+              multiline
+              minRows={2}
+              value={rejectionReason}
+              onChange={event => setRejectionReason(event.target.value)}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setReviewTarget(null)} disabled={Boolean(reviewingPayment)}>Cancel</Button>
+            <Button type="submit" color="error" variant="contained" disabled={!rejectionReason.trim() || Boolean(reviewingPayment)}>
+              {reviewingPayment ? "Saving…" : "Reject payment"}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
       <Dialog open={Boolean(maintenancePreview)} onClose={() => setMaintenancePreview("")} maxWidth="lg" fullWidth>
         <DialogContent sx={{ p: 1 }}>
           {maintenancePreview && <Box component="img" src={maintenancePreview} alt="Maintenance attachment preview" sx={{ display: "block", width: "100%", maxHeight: "85vh", objectFit: "contain" }} />}
         </DialogContent>
       </Dialog>
+      <ReceiptModal
+        open={Boolean(receiptPayment)}
+        onClose={() => setReceiptPayment(null)}
+        payment={receiptPayment}
+        paymentConfig={paymentConfig}
+      />
     </Box>
   );
 }

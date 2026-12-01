@@ -10,13 +10,24 @@ import {
   Grid,
   Card,
   CardActionArea,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
   styled,
+  Tab,
+  Tabs,
   CircularProgress,
   Alert,
   Avatar,
   Badge,
   Chip,
   Stack,
+  TextField,
 } from "@mui/material";
 
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
@@ -27,6 +38,7 @@ import ExitToAppIcon from "@mui/icons-material/ExitToApp";
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
 import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
 import DashboardMetricCard from "../components/DashboardMetricCard";
+import ReceiptModal from "../components/ReceiptModal";
 import { formatLeasePeriod, hasCompletedRentPaymentForMonth } from "../utils/dashboardMetrics";
 
 const PageWrapper = styled(Box)(({ theme }) => ({
@@ -98,6 +110,19 @@ export default function TenantsDashboard() {
   const [notices, setNotices] = useState([]);
   const [receipts, setReceipts] = useState([]);
   const [receiptError, setReceiptError] = useState("");
+  const [payments, setPayments] = useState([]);
+  const [paymentConfig, setPaymentConfig] = useState({});
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [paymentTab, setPaymentTab] = useState(0);
+  const [billingMonth, setBillingMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [paymentItems, setPaymentItems] = useState([{ category: "RENT", description: "Rent", amount: "" }]);
+  const [paymentPhone, setPaymentPhone] = useState("");
+  const [rawSmsText, setRawSmsText] = useState("");
+  const [proofImage, setProofImage] = useState(null);
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const [paymentError, setPaymentError] = useState("");
+  const [paymentSuccess, setPaymentSuccess] = useState("");
+  const [receiptPayment, setReceiptPayment] = useState(null);
 
   useEffect(() => {
     if (!user || !token) {
@@ -151,6 +176,23 @@ export default function TenantsDashboard() {
     return () => { active = false; };
   }, [user, token]);
 
+  useEffect(() => {
+    if (!user || !token) return undefined;
+    let active = true;
+    Promise.allSettled([
+      api.get("/payments/config"),
+      api.get("/payments?month=ALL")
+    ]).then(results => {
+      if (!active) return;
+      if (results[0].status === "fulfilled") setPaymentConfig(results[0].value.data.paymentConfig || {});
+      if (results[1].status === "fulfilled") setPayments(Array.isArray(results[1].value.data) ? results[1].value.data : []);
+      if (results.some(result => result.status === "rejected")) {
+        setPaymentError("Some payment details could not be loaded.");
+      }
+    });
+    return () => { active = false; };
+  }, [user, token]);
+
   if (loading)
     return (
       <Box sx={{ display: "flex", justifyContent: "center", mt: 8 }}>
@@ -172,6 +214,58 @@ export default function TenantsDashboard() {
   const paymentStatus = hasCompletedRentPaymentForMonth(receipts, currentMonth)
     ? "Paid"
     : profile.paymentStatus || "Pending";
+  const paymentTotal = paymentItems.reduce((total, item) => total + Number(item.amount || 0), 0);
+
+  const openPaymentDialog = () => {
+    setPaymentError("");
+    setPaymentItems([{ category: "RENT", description: "Rent", amount: String(profile.rentAmount || "") }]);
+    setPaymentPhone(profile.phone || user?.phone || "");
+    setPaymentDialogOpen(true);
+  };
+
+  const updatePaymentItem = (index, key, value) => {
+    setPaymentItems(current => current.map((item, itemIndex) =>
+      itemIndex === index ? { ...item, [key]: value } : item
+    ));
+  };
+
+  const refreshPayments = async () => {
+    const response = await api.get("/payments?month=ALL");
+    setPayments(Array.isArray(response.data) ? response.data : []);
+  };
+
+  const submitTenantPayment = async () => {
+    setPaymentSubmitting(true);
+    setPaymentError("");
+    setPaymentSuccess("");
+    const items = paymentItems.map(item => ({ ...item, amount: Number(item.amount) }));
+    try {
+      if (paymentTab === 0) {
+        await api.post("/payments/stk", { billingMonth, phone: paymentPhone, items });
+        setPaymentSuccess("M-Pesa payment request submitted.");
+      } else {
+        const proof = new FormData();
+        proof.append("billingMonth", billingMonth);
+        proof.append("items", JSON.stringify(items));
+        proof.append("rawSmsText", rawSmsText);
+        if (proofImage) proof.append("proofImage", proofImage);
+        await api.post("/payments/manual-proof", proof);
+        setPaymentSuccess("Payment proof submitted for landlord approval.");
+      }
+      setPaymentDialogOpen(false);
+      setRawSmsText("");
+      setProofImage(null);
+      try {
+        await refreshPayments();
+      } catch (error) {
+        setPaymentError(error.response?.data?.error || "Payment was submitted, but the history could not be refreshed.");
+      }
+    } catch (error) {
+      setPaymentError(error.response?.data?.error || "Could not submit payment.");
+    } finally {
+      setPaymentSubmitting(false);
+    }
+  };
 
   const features = [
     {
@@ -184,7 +278,7 @@ export default function TenantsDashboard() {
       label: "Make Payment",
       icon: <PaymentOutlinedIcon fontSize="large" />,
       color: "#ed6c02",
-      onClick: () => navigate("/make-payment"),
+      onClick: openPaymentDialog,
     },
     {
       label: "Maintenance",
@@ -227,7 +321,7 @@ export default function TenantsDashboard() {
             </Typography>
           </Box>
           <Stack direction="row" alignItems="center" spacing={1.5}>
-            <Button variant="contained" startIcon={<PaymentOutlinedIcon />} onClick={() => navigate("/make-payment")}>Make a payment</Button>
+            <Button variant="contained" startIcon={<PaymentOutlinedIcon />} onClick={openPaymentDialog}>Make a payment</Button>
             <Avatar sx={{ bgcolor: "primary.main", color: "primary.contrastText", width: 56, height: 56 }}>
               {firstName[0]}
             </Avatar>
@@ -238,7 +332,15 @@ export default function TenantsDashboard() {
           <strong>Property:</strong> {profile.propertyName} &nbsp;|&nbsp;
           <strong>Unit:</strong> {profile.unitNumber} ({profile.unitType})
         </Alert>
+        {(paymentConfig.accountName || paymentConfig.accountNumber) && (
+          <Alert severity="success">
+            <strong>Landlord payment details:</strong> {paymentConfig.accountName || profile.propertyName} · {paymentConfig.channel?.replace(/_/g, " ") || "M-Pesa"} · Account {paymentConfig.accountNumber || "—"}
+            {paymentConfig.kraPin && <> · KRA PIN {paymentConfig.kraPin}</>}
+          </Alert>
+        )}
         {receiptError && <Alert severity="warning">{receiptError}</Alert>}
+        {paymentSuccess && <Alert severity="success" onClose={() => setPaymentSuccess("")}>{paymentSuccess}</Alert>}
+        {paymentError && <Alert severity="warning" onClose={() => setPaymentError("")}>{paymentError}</Alert>}
 
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }, gap: 2.5 }}>
           <DashboardMetricCard icon={<CalendarMonthOutlinedIcon />} label="Lease period" value={formatLeasePeriod(profile.leasePeriod)} />
@@ -271,6 +373,28 @@ export default function TenantsDashboard() {
           </Grid>
         </Box>
         <Paper sx={{ p: 2.5, border: 1, borderColor: "divider", borderRadius: 3 }}>
+          <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>Recent payments</Typography>
+          <Stack spacing={1}>
+            {payments.slice(0, 5).map(payment => (
+              <Stack key={payment._id} direction={{ xs: "column", sm: "row" }} alignItems={{ sm: "center" }} justifyContent="space-between" spacing={1} sx={{ p: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}>
+                <Box>
+                  <Typography fontWeight={750}>{payment.month} · KES {Number(payment.totalAmount || payment.amount || 0).toLocaleString()}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {payment.mpesaReceiptNumber || payment.status || "Pending"}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Chip size="small" label={payment.status || "Pending"} color={["completed", "COMPLETED"].includes(payment.status) ? "success" : "warning"} />
+                  {["completed", "COMPLETED"].includes(payment.status) && (
+                    <Button size="small" onClick={() => setReceiptPayment(payment)}>View Receipt</Button>
+                  )}
+                </Stack>
+              </Stack>
+            ))}
+            {!payments.length && <Typography color="text.secondary">No payments recorded yet.</Typography>}
+          </Stack>
+        </Paper>
+        <Paper sx={{ p: 2.5, border: 1, borderColor: "divider", borderRadius: 3 }}>
           <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>Property notices</Typography>
           <Stack spacing={1}>
             {notices.slice(0, 10).map(notice => (
@@ -286,6 +410,125 @@ export default function TenantsDashboard() {
           </Stack>
         </Paper>
       </Container>
+      <Dialog open={paymentDialogOpen} onClose={() => !paymentSubmitting && setPaymentDialogOpen(false)} fullWidth maxWidth="md">
+        <DialogTitle>Make a payment</DialogTitle>
+        <Tabs value={paymentTab} onChange={(_event, value) => { setPaymentTab(value); setPaymentError(""); }} sx={{ px: 2 }}>
+          <Tab label="M-Pesa STK Push" />
+          <Tab label="Submit M-Pesa SMS / Proof" />
+        </Tabs>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {paymentError && <Alert severity="error">{paymentError}</Alert>}
+            {(paymentConfig.accountName || paymentConfig.accountNumber) && (
+              <Alert severity="info">
+                Pay to {paymentConfig.accountName || "landlord"} · {paymentConfig.channel?.replace(/_/g, " ") || "M-Pesa"} · Account {paymentConfig.accountNumber || "—"}
+                {paymentConfig.kraPin && ` · KRA PIN ${paymentConfig.kraPin}`}
+              </Alert>
+            )}
+            <TextField
+              label="Billing month"
+              type="month"
+              required
+              value={billingMonth}
+              onChange={event => setBillingMonth(event.target.value)}
+              InputLabelProps={{ shrink: true }}
+              sx={{ maxWidth: 250 }}
+            />
+            {paymentTab === 0 && (
+              <TextField
+                label="M-Pesa phone number"
+                type="tel"
+                required
+                value={paymentPhone}
+                onChange={event => setPaymentPhone(event.target.value)}
+              />
+            )}
+            <Typography fontWeight={800}>Payment items</Typography>
+            {paymentItems.map((item, index) => (
+              <Stack key={index} direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
+                <TextField
+                  select
+                  label="Category"
+                  value={item.category}
+                  onChange={event => updatePaymentItem(index, "category", event.target.value)}
+                  sx={{ flex: 1 }}
+                >
+                  {["RENT", "DEPOSIT", "WATER", "ELECTRICITY", "GARBAGE", "OTHER"].map(category => (
+                    <MenuItem key={category} value={category}>{category}</MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  label="Description"
+                  required
+                  value={item.description}
+                  onChange={event => updatePaymentItem(index, "description", event.target.value)}
+                  sx={{ flex: 2 }}
+                />
+                <TextField
+                  label="Amount (KES)"
+                  type="number"
+                  required
+                  inputProps={{ min: 0.01, step: "0.01" }}
+                  value={item.amount}
+                  onChange={event => updatePaymentItem(index, "amount", event.target.value)}
+                  sx={{ flex: 1 }}
+                />
+                {paymentItems.length > 1 && <Button color="error" onClick={() => setPaymentItems(current => current.filter((_entry, itemIndex) => itemIndex !== index))}>Remove</Button>}
+              </Stack>
+            ))}
+            <Button
+              variant="outlined"
+              sx={{ alignSelf: "flex-start" }}
+              onClick={() => setPaymentItems(current => [...current, { category: "OTHER", description: "", amount: "" }])}
+            >
+              Add line item
+            </Button>
+            <Typography variant="h6" fontWeight={850}>Combined total: KES {paymentTotal.toLocaleString()}</Typography>
+            {paymentTab === 1 && (
+              <>
+                <TextField
+                  label="Paste Safaricom M-Pesa confirmation SMS"
+                  multiline
+                  minRows={3}
+                  value={rawSmsText}
+                  onChange={event => setRawSmsText(event.target.value)}
+                />
+                <Button component="label" variant="outlined" sx={{ alignSelf: "flex-start" }}>
+                  {proofImage ? proofImage.name : "Attach proof image (optional)"}
+                  <input hidden type="file" accept="image/*" onChange={event => setProofImage(event.target.files?.[0] || null)} />
+                </Button>
+                <Typography variant="caption" color="text.secondary">
+                  We’ll extract the receipt code from the SMS and send the proof to your landlord for approval.
+                </Typography>
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setPaymentDialogOpen(false)} disabled={paymentSubmitting}>Cancel</Button>
+          <Button
+            variant="contained"
+            disabled={
+              paymentSubmitting ||
+              !billingMonth ||
+              paymentTotal <= 0 ||
+              paymentItems.some(item => !item.description.trim() || Number(item.amount) <= 0) ||
+              (paymentTab === 0 && !paymentPhone.trim()) ||
+              (paymentTab === 1 && !rawSmsText.trim() && !proofImage)
+            }
+            onClick={submitTenantPayment}
+          >
+            {paymentSubmitting ? "Submitting…" : paymentTab === 0 ? "Request payment" : "Submit proof"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <ReceiptModal
+        open={Boolean(receiptPayment)}
+        onClose={() => setReceiptPayment(null)}
+        payment={receiptPayment}
+        paymentConfig={paymentConfig}
+        organizationName={profile.propertyName}
+      />
     </PageWrapper>
   );
 }

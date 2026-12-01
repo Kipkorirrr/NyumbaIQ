@@ -1,4 +1,4 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -7,13 +7,13 @@ import NotFound from "./pages/NotFound";
 import PublicHome from "./pages/PublicHome";
 import Login from "./pages/Login";
 import RegisterLandlord from "./pages/RegisterLandlord";
-import LandlordDashboard from "./pages/LandlordDashboard";
+const LandlordDashboard = lazy(() => import("./pages/LandlordDashboard"));
 import LandlordOperations from "./pages/LandlordOperations";
-import SuperAdminDashboard from "./pages/SuperAdminDashboard";
+const SuperAdminDashboard = lazy(() => import("./pages/SuperAdminDashboard"));
 import SuperAdminOrganizations from "./pages/SuperAdminOrganizations";
-import CaretakersDashboard from "./pages/CaretakersDashboard";
+const CaretakersDashboard = lazy(() => import("./pages/CaretakersDashboard"));
 import CaretakerOperations from "./pages/CaretakerOperations";
-import TenantsDashboard from "./pages/TenantsDashboard";
+const TenantsDashboard = lazy(() => import("./pages/TenantsDashboard"));
 import RegisterCaretaker from "./pages/RegisterCaretaker";
 import RegisterTenant from "./pages/RegisterTenant";
 import TenantList from "./components/Tenants/TenantList";
@@ -32,6 +32,11 @@ import { getPortalPath } from "./utils/portal";
 const guarded = (roles, page) => (
   <ProtectedRoute allowedRoles={roles}>{page}</ProtectedRoute>
 );
+const lazyDashboard = Page => (
+  <Suspense fallback={<div role="status">Loading dashboard…</div>}>
+    <Page />
+  </Suspense>
+);
 
 export default function App() {
   return (
@@ -43,13 +48,13 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register-landlord" element={<RegisterLandlord />} />
 
-          <Route path="/portal/admin" element={guarded(["SUPER_ADMIN"], <SuperAdminDashboard />)} />
+          <Route path="/portal/admin" element={guarded(["SUPER_ADMIN"], lazyDashboard(SuperAdminDashboard))} />
           <Route path="/portal/admin/organizations" element={guarded(["SUPER_ADMIN"], <SuperAdminOrganizations />)} />
-          <Route path="/portal/landlord" element={guarded(["ORG_OWNER"], <LandlordDashboard />)} />
+          <Route path="/portal/landlord" element={guarded(["ORG_OWNER"], lazyDashboard(LandlordDashboard))} />
           <Route path="/portal/landlord/:section" element={guarded(["ORG_OWNER"], <LandlordOperations />)} />
-          <Route path="/portal/caretaker" element={guarded(["CARETAKER"], <CaretakersDashboard />)} />
+          <Route path="/portal/caretaker" element={guarded(["CARETAKER"], lazyDashboard(CaretakersDashboard))} />
           <Route path="/portal/caretaker/:section" element={guarded(["CARETAKER"], <CaretakerOperations />)} />
-          <Route path="/portal/tenant" element={guarded(["TENANT"], <TenantsDashboard />)} />
+          <Route path="/portal/tenant" element={guarded(["TENANT"], lazyDashboard(TenantsDashboard))} />
 
           <Route path="/admin" element={<PortalRedirect />} />
           <Route path="/dashboard" element={<PortalRedirect />} />

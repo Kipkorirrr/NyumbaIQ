@@ -17,12 +17,14 @@ import {
   Divider,
   FormControl,
   FormControlLabel,
+  FormControlLabel,
   Grid,
   InputLabel,
   MenuItem,
   Paper,
   Select,
   Stack,
+  Switch,
   TextField,
   Typography
 } from "@mui/material";
@@ -38,6 +40,7 @@ import { useNavigate } from "react-router-dom";
 import api from "../api";
 import { useAuth } from "../context/AuthContext";
 import DashboardMetricCard from "../components/DashboardMetricCard";
+import ReceiptModal from "../components/ReceiptModal";
 
 const unitTypes = ["Bedsitter", "Studio", "1-Bedroom", "2-Bedroom", "3-Bedroom", "Commercial"];
 const defaultLocation = { latitude: "-0.5667", longitude: "37.2833" };
@@ -51,6 +54,13 @@ const emptyProperty = {
 };
 const emptyCaretaker = { name: "", email: "", phone: "", password: "", propertyIds: [] };
 const emptyTenant = { name: "", email: "", phone: "", idNumber: "", password: "", propertyId: "", unitId: "", rentAmount: "", leasePeriod: "12" };
+const emptyPaymentConfig = {
+  channel: "MPESA_PAYBILL",
+  accountNumber: "",
+  accountName: "",
+  kraPin: "",
+  caretakerCanApprovePayments: false
+};
 const pinIcon = L.divIcon({
   className: "",
   html: '<span style="display:block;width:18px;height:18px;border:3px solid white;border-radius:50%;background:#1976d2;box-shadow:0 1px 5px #333"></span>',
@@ -101,6 +111,14 @@ export default function LandlordDashboard() {
   const [notices, setNotices] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [paymentConfig, setPaymentConfig] = useState(emptyPaymentConfig);
+  const [paymentSettingsOpen, setPaymentSettingsOpen] = useState(false);
+  const [paymentSettingsSaving, setPaymentSettingsSaving] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [reviewingPayment, setReviewingPayment] = useState("");
+  const [receiptPayment, setReceiptPayment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -131,7 +149,9 @@ export default function LandlordDashboard() {
       api.get("/expenses"),
       api.get(`/admin/tenants/payments?month=${month}`),
       api.get("/units"),
-      api.get("/notices")
+      api.get("/notices"),
+      api.get("/payments?month=ALL&status=PENDING_APPROVAL"),
+      api.get("/payments/config")
     ]);
 
     const failed = [];
@@ -151,6 +171,10 @@ export default function LandlordDashboard() {
     else failed.push("units");
     if (requests[7].status === "fulfilled") setNotices(Array.isArray(requests[7].value.data) ? requests[7].value.data : []);
     else failed.push("notices");
+    if (requests[8].status === "fulfilled") setPendingApprovals(Array.isArray(requests[8].value.data) ? requests[8].value.data : []);
+    else failed.push("payment approvals");
+    if (requests[9].status === "fulfilled") setPaymentConfig(requests[9].value.data.paymentConfig || emptyPaymentConfig);
+    else failed.push("payment settings");
     if (failed.length) setLoadError(`Some workspace data could not be loaded: ${failed.join(", ")}.`);
     setLoading(false);
     setRefreshing(false);
@@ -371,6 +395,42 @@ export default function LandlordDashboard() {
     }
   };
 
+  const savePaymentSettings = async event => {
+    event.preventDefault();
+    setPaymentSettingsSaving(true);
+    setLoadError("");
+    try {
+      const response = await api.patch("/payments/config", { paymentConfig });
+      setPaymentConfig(response.data.paymentConfig);
+      setPaymentSettingsOpen(false);
+      notifySuccess("Payment settings saved.");
+    } catch (error) {
+      setLoadError(error.response?.data?.error || "Could not save payment settings.");
+    } finally {
+      setPaymentSettingsSaving(false);
+    }
+  };
+
+  const reviewPayment = async (decision, payment, reason = "") => {
+    if (!payment) return;
+    setReviewingPayment(String(payment._id));
+    setLoadError("");
+    try {
+      await api.patch(`/payments/${payment._id}/review`, {
+        decision,
+        ...(decision === "REJECT" ? { rejectionReason: reason } : {})
+      });
+      setReviewTarget(null);
+      setRejectionReason("");
+      notifySuccess(decision === "APPROVE" ? "Payment approved." : "Payment rejected.");
+      await loadWorkspace(true);
+    } catch (error) {
+      setLoadError(error.response?.data?.error || "Could not review payment.");
+    } finally {
+      setReviewingPayment("");
+    }
+  };
+
   if (loading) {
     return <Box sx={{ minHeight: 420, display: "grid", placeItems: "center" }}><CircularProgress color="success" /></Box>;
   }
@@ -386,6 +446,7 @@ export default function LandlordDashboard() {
           </Box>
         </Stack>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end">
+          <Button variant="outlined" onClick={() => setPaymentSettingsOpen(true)}>Payment Settings</Button>
           <Button variant="outlined" onClick={() => { setFormError(""); setCaretakerOpen(true); }}>+ Add Caretaker</Button>
           <Button variant="outlined" onClick={() => { setFormError(""); setTenantOpen(true); }}>+ Register Tenant</Button>
           <Button variant="contained" startIcon={<AddHomeWorkRoundedIcon />} onClick={() => { setFormError(""); setPropertyOpen(true); }}>Register New Property</Button>
@@ -401,6 +462,33 @@ export default function LandlordDashboard() {
         <DashboardMetricCard icon={<PaymentsRoundedIcon />} label="Rent collected" value={`KES ${grossCollected.toLocaleString()}`} note="Completed rent payments this month" />
         <DashboardMetricCard icon={<ReceiptLongRoundedIcon />} label="Allowable expenses" value={`KES ${Number(metrics.allowableExpenses || 0).toLocaleString()}`} note={`${monthlyExpenseCount} expense records this month`} />
       </Box>
+
+      <Paper sx={{ p: 2.5, mb: 3, border: 1, borderColor: "divider" }}>
+        <SectionTitle
+          title="Pending payment approvals"
+          description="Review M-Pesa SMS and uploaded proof before marking payments complete."
+          action={<Chip size="small" color={pendingApprovals.length ? "warning" : "default"} label={pendingApprovals.length} />}
+        />
+        <Stack spacing={1}>
+          {pendingApprovals.map(payment => (
+            <Stack key={payment._id} direction={{ xs: "column", sm: "row" }} alignItems={{ sm: "center" }} justifyContent="space-between" spacing={1} sx={{ p: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}>
+              <Box>
+                <Typography fontWeight={750}>{payment.tenant?.name || "Tenant"} · {payment.property?.name || "Property"} · Unit {payment.unit?.number || "—"}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {payment.month} · {payment.mpesaReceiptNumber || "Proof image"} · KES {Number(payment.totalAmount || payment.amount || 0).toLocaleString()}
+                </Typography>
+              </Box>
+              <Stack direction="row" spacing={1}>
+                <Button size="small" color="error" disabled={Boolean(reviewingPayment)} onClick={() => { setReviewTarget(payment); setRejectionReason(""); }}>Reject</Button>
+                <Button size="small" variant="contained" disabled={Boolean(reviewingPayment)} onClick={() => reviewPayment("APPROVE", payment)}>
+                  {reviewingPayment === String(payment._id) ? "Saving…" : "Approve"}
+                </Button>
+              </Stack>
+            </Stack>
+          ))}
+          {!pendingApprovals.length && <Typography color="text.secondary">No payments are waiting for approval.</Typography>}
+        </Stack>
+      </Paper>
 
       <Card sx={{ mb: 3, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
         <CardContent>
@@ -459,6 +547,9 @@ export default function LandlordDashboard() {
                     <Stack alignItems="flex-end" spacing={.5} flexShrink={0}>
                       <Typography fontWeight={750}>KES {Number(payment.amount || 0).toLocaleString()}</Typography>
                       <Chip size="small" label={["completed", "paid"].includes(String(payment.status || "").toLowerCase()) ? "Paid" : payment.status || "Pending"} color={["completed", "paid"].includes(String(payment.status || "").toLowerCase()) ? "success" : "warning"} />
+                      {["completed", "COMPLETED"].includes(payment.status) && (
+                        <Button size="small" onClick={() => setReceiptPayment(payment)}>View Receipt</Button>
+                      )}
                     </Stack>
                   </Stack>
                 ))}
@@ -713,6 +804,67 @@ export default function LandlordDashboard() {
           </DialogActions>
         </Box>
       </Dialog>
+      <Dialog open={paymentSettingsOpen} onClose={() => !paymentSettingsSaving && setPaymentSettingsOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Payment Settings</DialogTitle>
+        <Box component="form" onSubmit={savePaymentSettings}>
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              <TextField
+                select
+                label="Payment channel"
+                value={paymentConfig.channel || "MPESA_PAYBILL"}
+                onChange={event => setPaymentConfig(current => ({ ...current, channel: event.target.value }))}
+              >
+                {[
+                  ["MPESA_PAYBILL", "M-Pesa Paybill"],
+                  ["MPESA_TILL", "M-Pesa Till"],
+                  ["MPESA_PHONE", "M-Pesa phone"],
+                  ["BANK_TRANSFER", "Bank transfer"]
+                ].map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+              </TextField>
+              <TextField label="Account / Paybill number" value={paymentConfig.accountNumber || ""} onChange={event => setPaymentConfig(current => ({ ...current, accountNumber: event.target.value }))} />
+              <TextField label="Account name" value={paymentConfig.accountName || ""} onChange={event => setPaymentConfig(current => ({ ...current, accountName: event.target.value }))} />
+              <TextField label="KRA PIN" value={paymentConfig.kraPin || ""} onChange={event => setPaymentConfig(current => ({ ...current, kraPin: event.target.value }))} />
+              <FormControlLabel
+                control={<Switch checked={Boolean(paymentConfig.caretakerCanApprovePayments)} onChange={event => setPaymentConfig(current => ({ ...current, caretakerCanApprovePayments: event.target.checked }))} />}
+                label="Allow assigned caretakers to approve payments"
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setPaymentSettingsOpen(false)} disabled={paymentSettingsSaving}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={paymentSettingsSaving}>{paymentSettingsSaving ? "Saving…" : "Save settings"}</Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+      <Dialog open={Boolean(reviewTarget)} onClose={() => !reviewingPayment && setReviewTarget(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Reject payment proof</DialogTitle>
+        <Box component="form" onSubmit={event => {
+          event.preventDefault();
+          reviewPayment("REJECT", reviewTarget, rejectionReason);
+        }}>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {reviewTarget?.tenant?.name || "Tenant"} · {reviewTarget?.month}
+            </Typography>
+            <TextField
+              label="Reason"
+              required
+              fullWidth
+              multiline
+              minRows={2}
+              value={rejectionReason}
+              onChange={event => setRejectionReason(event.target.value)}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setReviewTarget(null)} disabled={Boolean(reviewingPayment)}>Cancel</Button>
+            <Button type="submit" color="error" variant="contained" disabled={!rejectionReason.trim() || Boolean(reviewingPayment)}>
+              {reviewingPayment ? "Saving…" : "Reject payment"}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
       <Dialog open={Boolean(maintenancePreview)} onClose={() => setMaintenancePreview("")} maxWidth="lg" fullWidth>
         <DialogContent sx={{ p: 1 }}>
           {maintenancePreview && (
@@ -725,6 +877,13 @@ export default function LandlordDashboard() {
           )}
         </DialogContent>
       </Dialog>
+      <ReceiptModal
+        open={Boolean(receiptPayment)}
+        onClose={() => setReceiptPayment(null)}
+        payment={receiptPayment}
+        paymentConfig={paymentConfig}
+        organizationName={user?.organizationName}
+      />
     </Box>
   );
 }

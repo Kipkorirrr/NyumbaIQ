@@ -46,6 +46,7 @@ import "leaflet/dist/leaflet.css";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import { API_BASE_URL, API_ORIGIN } from "../api";
+import NyumbaIQLogo from "../components/NyumbaIQLogo";
 import { useAuth } from "../context/AuthContext";
 import { useAppTheme } from "../context/ThemeContext";
 import { getPortalPath, hasActiveSession } from "../utils/portal";
@@ -129,10 +130,9 @@ function PublicNav({ portalTarget, mode, toggleMode }) {
     >
       <Toolbar sx={{ minHeight: 76, width: "100%", maxWidth: 1320, mx: "auto", px: { xs: 2, md: 4 } }}>
         <Stack direction="row" alignItems="center" spacing={1.2} sx={{ flexGrow: 1 }}>
-          <Avatar sx={{ width: 36, height: 36, bgcolor: "primary.main", color: "primary.contrastText", fontWeight: 900 }}>N</Avatar>
-          <Typography component={Link} to="/" sx={{ color: "inherit", textDecoration: "none", fontSize: 21, fontWeight: 850, letterSpacing: "-.04em" }}>
-            NyumbaIQ
-          </Typography>
+          <Box component={Link} to="/" sx={{ color: "inherit", textDecoration: "none", display: "inline-flex" }}>
+            <NyumbaIQLogo size={36} />
+          </Box>
         </Stack>
         <IconButton
           onClick={toggleMode}

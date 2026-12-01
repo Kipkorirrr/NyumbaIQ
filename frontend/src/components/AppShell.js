@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
-  AppBar, Avatar, Box, Drawer, IconButton, List, ListItemButton,
-  ListItemIcon, ListItemText, Toolbar, Typography, useMediaQuery
+  Alert,
+  AppBar, Badge, Box, Drawer, IconButton, List, ListItemButton,
+  ListItemIcon, ListItemText, Popover, Toolbar, Typography, useMediaQuery
 } from "@mui/material";
 import MenuIcon from "@mui/icons-material/Menu";
 import DashboardIcon from "@mui/icons-material/Dashboard";
@@ -17,7 +18,10 @@ import AccountCircleIcon from "@mui/icons-material/AccountCircle";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import ExitToAppIcon from "@mui/icons-material/ExitToApp";
 import VerifiedUserRoundedIcon from "@mui/icons-material/VerifiedUserRounded";
+import NotificationsOutlinedIcon from "@mui/icons-material/NotificationsOutlined";
 import { useLocation, useNavigate } from "react-router-dom";
+import api from "../api";
+import NyumbaIQLogo from "./NyumbaIQLogo";
 import { useAuth } from "../context/AuthContext";
 import { useAppTheme } from "../context/ThemeContext";
 import { normalizePortalRole } from "../utils/portal";
@@ -66,11 +70,29 @@ const navigationByRole = {
 
 export default function AppShell({ children }) {
   const [open, setOpen] = useState(false);
+  const [notificationAnchor, setNotificationAnchor] = useState(null);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationError, setNotificationError] = useState("");
   const isMobile = useMediaQuery("(max-width:899.95px)");
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
   const { mode, toggleMode } = useAppTheme();
+
+  const loadNotifications = useCallback(async () => {
+    if (!user) return;
+    setNotificationError("");
+    try {
+      const response = await api.get("/notifications");
+      setNotifications(Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      setNotificationError(error.response?.data?.error || "Could not load notifications.");
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications]);
 
   if (!user || ["/", "/login", "/explore", "/register-landlord"].includes(location.pathname)) {
     return children;
@@ -78,12 +100,27 @@ export default function AppShell({ children }) {
 
   const role = normalizePortalRole(user.role);
   const items = navigationByRole[role] || [];
+  const unreadNotifications = notifications.filter(notification => !notification.isRead).length;
+  const renderNotificationButton = () => (
+    <IconButton
+      color="inherit"
+      aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`}
+      onClick={event => {
+        setNotificationAnchor(event.currentTarget);
+        loadNotifications();
+      }}
+    >
+      <Badge badgeContent={unreadNotifications} color="error">
+        <NotificationsOutlinedIcon />
+      </Badge>
+    </IconButton>
+  );
 
   const drawer = (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column" }}>
       <Toolbar>
-        <Avatar sx={{ bgcolor: "primary.main", mr: 1 }}>N</Avatar>
-        <Typography fontWeight={900}>NyumbaIQ</Typography>
+        <NyumbaIQLogo size={34} sx={{ flexGrow: 1 }} />
+        {renderNotificationButton()}
       </Toolbar>
       <List sx={{ px: 1, overflowY: "auto" }}>
         {items.map((item) => (
@@ -118,7 +155,8 @@ export default function AppShell({ children }) {
       <AppBar position="fixed" elevation={0} sx={{ display: { xs: "block", md: "none" }, bgcolor: "background.paper", color: "text.primary", borderBottom: 1, borderColor: "divider" }}>
         <Toolbar>
           <IconButton edge="start" onClick={() => setOpen(true)}>{React.createElement(MenuIcon)}</IconButton>
-          <Typography fontWeight={800} sx={{ ml: 1 }}>NyumbaIQ</Typography>
+          <NyumbaIQLogo size={28} sx={{ ml: 1, flexGrow: 1 }} />
+          {renderNotificationButton()}
           <IconButton
             sx={{ ml: "auto" }}
             onClick={toggleMode}
@@ -161,6 +199,47 @@ export default function AppShell({ children }) {
       >
         {children}
       </Box>
+      <Popover
+        open={Boolean(notificationAnchor)}
+        anchorEl={notificationAnchor}
+        onClose={() => setNotificationAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        <Box sx={{ width: { xs: 300, sm: 360 }, maxHeight: 420, overflowY: "auto", p: 2 }}>
+          <Typography variant="h6" fontWeight={800} sx={{ mb: 1 }}>Notifications</Typography>
+          {notificationError && <Alert severity="error" sx={{ mb: 1 }}>{notificationError}</Alert>}
+          {!notifications.length && <Typography color="text.secondary">No notifications yet.</Typography>}
+          <List disablePadding>
+            {notifications.map(notification => (
+              <ListItemButton
+                key={notification._id}
+                onClick={async () => {
+                  try {
+                    if (!notification.isRead) {
+                      await api.patch(`/notifications/${notification._id}/read`);
+                      setNotifications(current => current.map(item =>
+                        item._id === notification._id ? { ...item, isRead: true } : item
+                      ));
+                    }
+                    setNotificationAnchor(null);
+                    if (notification.link) navigate(notification.link);
+                  } catch (error) {
+                    setNotificationError(error.response?.data?.error || "Could not update notification.");
+                  }
+                }}
+                sx={{ borderRadius: 1, alignItems: "flex-start", bgcolor: notification.isRead ? "transparent" : "action.hover" }}
+              >
+                <ListItemText
+                  primary={notification.title}
+                  secondary={notification.body}
+                  primaryTypographyProps={{ fontWeight: notification.isRead ? 500 : 800 }}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+        </Box>
+      </Popover>
     </Box>
   );
 }
