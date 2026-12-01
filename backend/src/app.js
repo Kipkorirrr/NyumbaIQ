@@ -1,6 +1,9 @@
 import express from "express";
 import mongoose from "mongoose";
 import cors from "cors";
+import compression from "compression";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
 import morgan from "morgan";
 import dotenv from "dotenv";
 import path from "path";
@@ -24,6 +27,7 @@ import aiRoutes from "./routes/aiRoutes.js";
 import exploreRoutes from "./routes/exploreRoutes.js";
 import leadRoutes from "./routes/leadRoutes.js";
 import publicRoutes from "./routes/publicRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,6 +36,35 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, "..", ".env") });
 
 const app = express();
+
+function stripUnsafeKeys(value) {
+  if (Array.isArray(value)) return value.map(stripUnsafeKeys);
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
+    return value;
+  }
+
+  return Object.entries(value).reduce((result, [key, nestedValue]) => {
+    if (
+      key.startsWith("$") ||
+      key.includes(".") ||
+      ["__proto__", "prototype", "constructor"].includes(key)
+    ) return result;
+    result[key] = stripUnsafeKeys(nestedValue);
+    return result;
+  }, {});
+}
+
+function sanitizeRequestData(req, res, next) {
+  req.body = stripUnsafeKeys(req.body);
+  Object.defineProperty(req, "query", {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: stripUnsafeKeys(req.query)
+  });
+  req.params = stripUnsafeKeys(req.params);
+  next();
+}
 
 // 🛡️ Secure CORS: Allow NyumbaIQ frontend origins
 const allowedOrigins = [
@@ -44,6 +77,8 @@ const allowedOrigins = [
     .filter(Boolean)
 ];
 
+app.use(helmet());
+app.use(compression());
 app.use(cors({
   origin: allowedOrigins,
   credentials: true
@@ -51,11 +86,18 @@ app.use(cors({
 
 app.use(express.json({ limit: "10mb" }));
 app.use(morgan("dev"));
+app.use(sanitizeRequestData);
 app.use("/uploads", cors({ origin: allowedOrigins }), express.static(path.resolve("uploads"), {
   setHeaders: response => response.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
 }));
 
 // 🔐 Public + Auth Routes
+app.use("/api/auth/login", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false
+}));
 app.use("/api/auth", authRoutes);
 
 // 🧩 Application Feature Routes
@@ -77,6 +119,7 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/explore", exploreRoutes);
 app.use("/api/leads", leadRoutes);
 app.use("/api/public", publicRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // ✅ Health Check
 app.get("/", (req, res) => {
@@ -94,7 +137,10 @@ const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/renttrack";
 
 mongoose
-  .connect(MONGODB_URI)
+  .connect(MONGODB_URI, {
+    maxPoolSize: 10,
+    serverSelectionTimeoutMS: 5000
+  })
   .then(() => {
     console.log("MongoDB connected");
     app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

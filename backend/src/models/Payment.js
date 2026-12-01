@@ -32,8 +32,11 @@ const paymentSchema = new mongoose.Schema({
   receiptUrl: { type: String },
   checkoutRequestId: { type: String, default: null },
   merchantRequestId: { type: String, default: null },
-  mpesaReceiptNumber: { type: String, default: null },
+  mpesaReceiptNumber: { type: String, uppercase: true, trim: true, unique: true, sparse: true },
   mpesaPhoneNumber: { type: String, default: null },
+  rawSmsText: { type: String, default: null },
+  proofImageUrl: { type: String, default: null },
+  rejectionReason: { type: String, default: null },
   mpesaResultCode: { type: Number, default: null },
   mpesaResultDescription: { type: String, default: null },
   receiptVerificationHash: { type: String, default: null },
@@ -42,7 +45,7 @@ const paymentSchema = new mongoose.Schema({
   reconciliationAttempts: { type: Number, default: 0 },
   status: {
     type: String,
-    enum: ["pending", "completed", "failed", "cancelled"],
+    enum: ["pending", "completed", "failed", "cancelled", "PENDING_APPROVAL", "rejected"],
     default: "pending"
   }
 }, { timestamps: true });

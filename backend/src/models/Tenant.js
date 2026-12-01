@@ -12,6 +12,13 @@ const TenantSchema = new mongoose.Schema({
   unitType: { type: String },
   user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   rentAmount: { type: Number, default: 0 },
+  depositRequired: { type: Number, default: 0 },
+  depositPaid: { type: Number, default: 0 },
+  depositStatus: {
+    type: String,
+    enum: ["UNPAID", "HELD", "REFUNDED"],
+    default: "UNPAID"
+  },
   leasePeriod: { type: String, default: "" },
   paymentStatus: { type: String, default: "Pending" },
   tenancyStatus: { type: String, enum: ["ACTIVE", "ENDED"], default: "ACTIVE" },

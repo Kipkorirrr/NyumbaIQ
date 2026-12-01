@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import { authenticate } from "../middleware/auth.js";
 // import { stkPush } from "../utils/mpesa.js"; // 🔒 disabled for now
 import Tenant from "../models/Tenant.js";
@@ -9,21 +10,34 @@ import { requirePermission } from "../middleware/rbac.js";
 import { stkPush } from "../utils/mpesa.js";
 import { createReceiptVerificationHash } from "../utils/receipt.js";
 import Property from "../models/Property.js";
+import Organization from "../models/Organization.js";
+import AuditLog from "../models/AuditLog.js";
+import Notification from "../models/Notification.js";
+import { createUploadMiddleware, getPublicFileUrl } from "../services/storageService.js";
 
 const router = express.Router();
+const proofUpload = createUploadMiddleware("payment-proofs", "proofImage", 1);
 const paymentCategories = new Set(["RENT", "DEPOSIT", "WATER", "ELECTRICITY", "GARBAGE", "OTHER"]);
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 const isValidMonth = month => /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
 
 function normalizeItems(body) {
   const legacyCategory = String(body.type || body.billType || "RENT").toUpperCase();
+  let submittedItems = body.items;
+  if (typeof submittedItems === "string") {
+    try {
+      submittedItems = JSON.parse(submittedItems);
+    } catch {
+      throw new Error("Payment items must be valid JSON");
+    }
+  }
   const sourceItems = body.items === undefined
     ? [{
       category: legacyCategory === "MAINTENANCE" ? "OTHER" : legacyCategory,
       description: body.description || body.type || body.billType || "Rent",
       amount: body.amount
     }]
-    : body.items;
+    : submittedItems;
 
   if (!Array.isArray(sourceItems) || !sourceItems.length) {
     throw new Error("Add at least one payment item");
@@ -90,6 +104,22 @@ async function hasCompletedRentPayment(tenantId, billingMonth) {
   });
 }
 
+async function addDepositPayment(tenantId, items, session) {
+  const depositAmount = items
+    .filter(item => item.category === "DEPOSIT")
+    .reduce((total, item) => total + Number(item.amount), 0);
+  if (!depositAmount) return;
+
+  const result = await Tenant.updateOne(
+    { user: tenantId },
+    { $inc: { depositPaid: depositAmount }, $set: { depositStatus: "HELD" } },
+    session ? { session } : {}
+  );
+  if (!result.matchedCount) {
+    throw new Error("Tenant deposit record could not be updated");
+  }
+}
+
 async function processStkPayment(req, res) {
   if (!["tenant", "TENANT"].includes(req.user.role)) {
     return res.status(403).json({ error: "Only tenants can initiate payments" });
@@ -148,6 +178,7 @@ async function processStkPayment(req, res) {
       payment.receiptUrl = payment.mpesaReceiptNumber;
       payment.verifiedAt = new Date();
       payment.receiptVerificationHash = createReceiptVerificationHash(payment);
+      await addDepositPayment(req.user._id, paymentData.items);
       await payment.save();
     } else {
       try {
@@ -205,6 +236,21 @@ router.get("/", authenticate, async (req, res) => {
 
     const role = String(req.user.role || "");
     const filter = month === "ALL" ? {} : { month };
+    if (req.query.status) {
+      const requestedStatus = String(req.query.status).toUpperCase();
+      const statuses = {
+        PENDING: "pending",
+        PENDING_APPROVAL: "PENDING_APPROVAL",
+        COMPLETED: "completed",
+        FAILED: "failed",
+        CANCELLED: "cancelled",
+        REJECTED: "rejected"
+      };
+      if (!statuses[requestedStatus]) {
+        return res.status(400).json({ error: "Unsupported payment status filter" });
+      }
+      filter.status = statuses[requestedStatus];
+    }
 
     if (["tenant", "TENANT"].includes(role)) {
       filter.tenant = req.user._id;
@@ -240,9 +286,20 @@ async function submitManualProof(req, res) {
   if (!isValidMonth(billingMonth)) {
     return res.status(400).json({ error: "billingMonth must use YYYY-MM format" });
   }
-  const proofReference = String(req.body.proofReference || "").trim();
-  if (!proofReference) {
-    return res.status(400).json({ error: "Payment proof reference is required" });
+  const rawSmsText = String(req.body.rawSmsText || "").trim();
+  if (rawSmsText.length > 3000) return res.status(400).json({ error: "SMS text is too long" });
+  const submittedReceipt = String(req.body.mpesaReceiptNumber || req.body.proofReference || "")
+    .trim()
+    .toUpperCase();
+  const extractedReceipt = rawSmsText.match(/(?:^|[^A-Z0-9])([A-Z0-9]{10})(?![A-Z0-9])/i)?.[1]
+    ?.toUpperCase();
+  if (rawSmsText && !extractedReceipt) {
+    return res.status(400).json({ error: "Could not find a 10-character M-Pesa receipt code in the SMS" });
+  }
+  const mpesaReceiptNumber = extractedReceipt || submittedReceipt || undefined;
+  const proofFile = req.files?.[0] || req.file;
+  if (!mpesaReceiptNumber && !proofFile) {
+    return res.status(400).json({ error: "Provide an M-Pesa receipt code, SMS text, or proof image" });
   }
 
   let paymentData;
@@ -255,6 +312,10 @@ async function submitManualProof(req, res) {
   try {
     const tenant = await findTenantPaymentContext(req, res);
     if (!tenant) return;
+
+    if (mpesaReceiptNumber && await Payment.exists({ mpesaReceiptNumber })) {
+      return res.status(409).json({ error: "This M-Pesa receipt number has already been submitted" });
+    }
 
     if (paymentData.items.some(item => item.category === "RENT")) {
       const existing = await hasCompletedRentPayment(req.user._id, billingMonth);
@@ -275,8 +336,11 @@ async function submitManualProof(req, res) {
       month: billingMonth,
       type: paymentData.type,
       paymentMethod: "manual",
-      manualProofReference: proofReference,
-      status: "pending"
+      manualProofReference: mpesaReceiptNumber || "IMAGE_PROOF",
+      mpesaReceiptNumber,
+      rawSmsText: rawSmsText || undefined,
+      proofImageUrl: proofFile ? getPublicFileUrl("payment-proofs", proofFile.filename) : undefined,
+      status: "PENDING_APPROVAL"
     });
 
     return res.status(201).json({
@@ -288,9 +352,14 @@ async function submitManualProof(req, res) {
     });
   } catch (error) {
     console.error("POST /api/payments manual proof error:", error.message);
+    if (error.code === 11000) {
+      return res.status(409).json({ error: "This M-Pesa receipt number has already been submitted" });
+    }
     return res.status(500).json({ error: "Payment proof submission failed" });
   }
 }
+
+router.post("/manual-proof", authenticate, requirePermission("payment:create"), proofUpload, submitManualProof);
 
 router.post("/", authenticate, requirePermission("payment:create"), (req, res) =>
   req.body.paymentMethod === "manual" || req.body.proofReference !== undefined
@@ -300,25 +369,226 @@ router.post("/", authenticate, requirePermission("payment:create"), (req, res) =
 
 router.post("/stk", authenticate, requirePermission("payment:create"), processStkPayment);
 
-// 🧾 Get receipt by payment ID
-router.get("/receipt/:id", authenticate, requirePermission("receipt:read:self"), async (req, res) => {
+router.get("/config", authenticate, async (req, res) => {
   try {
-    if (!["tenant", "TENANT"].includes(req.user.role)) {
-      return res.status(403).json({ error: "Only tenants can view their receipts" });
+    let organizationId = req.user.organizationId;
+    if (["tenant", "TENANT"].includes(req.user.role)) {
+      const tenant = await Tenant.findOne({ user: req.user._id }).select("organizationId");
+      organizationId = tenant?.organizationId;
     }
+    if (!organizationId) return res.status(404).json({ error: "Organization payment details not found" });
+
+    const organization = await Organization.findById(organizationId).select("name paymentConfig");
+    if (!organization) return res.status(404).json({ error: "Organization payment details not found" });
+    res.json({
+      organizationName: organization.name,
+      paymentConfig: organization.paymentConfig
+    });
+  } catch (error) {
+    console.error("GET /api/payments/config error:", error);
+    res.status(500).json({ error: "Could not load payment settings" });
+  }
+});
+
+router.patch("/config", authenticate, async (req, res) => {
+  if (!["ORG_OWNER", "LANDLORD", "admin", "ADMIN"].includes(req.user.role)) {
+    return res.status(403).json({ error: "Only landlords can update payment settings" });
+  }
+  const config = req.body?.paymentConfig || req.body || {};
+  const allowedChannels = ["MPESA_PAYBILL", "MPESA_TILL", "MPESA_PHONE", "BANK_TRANSFER"];
+  if (config.channel !== undefined && !allowedChannels.includes(config.channel)) {
+    return res.status(400).json({ error: "Unsupported payment channel" });
+  }
+  if (
+    config.caretakerCanApprovePayments !== undefined &&
+    typeof config.caretakerCanApprovePayments !== "boolean"
+  ) {
+    return res.status(400).json({ error: "caretakerCanApprovePayments must be a boolean" });
+  }
+
+  try {
+    const organization = await Organization.findById(req.user.organizationId);
+    if (!organization) return res.status(404).json({ error: "Organization not found" });
+    const nextConfig = {
+      ...(organization.paymentConfig?.toObject?.() || organization.paymentConfig || {}),
+      ...Object.fromEntries(
+        ["channel", "accountNumber", "accountName", "kraPin", "caretakerCanApprovePayments"]
+          .filter(key => config[key] !== undefined)
+          .map(key => [key, config[key]])
+      )
+    };
+    for (const key of ["accountNumber", "accountName", "kraPin"]) {
+      if (nextConfig[key] !== undefined && typeof nextConfig[key] !== "string") {
+        return res.status(400).json({ error: `${key} must be a string` });
+      }
+      if (typeof nextConfig[key] === "string") nextConfig[key] = nextConfig[key].trim();
+    }
+    organization.paymentConfig = nextConfig;
+    await organization.save();
+    res.json({ paymentConfig: organization.paymentConfig });
+  } catch (error) {
+    console.error("PATCH /api/payments/config error:", error);
+    res.status(500).json({ error: "Could not update payment settings" });
+  }
+});
+
+router.patch("/:id/review", authenticate, async (req, res) => {
+  const role = String(req.user.role || "").toUpperCase();
+  const isLandlord = ["ORG_OWNER", "LANDLORD", "ADMIN"].includes(role);
+  const isCaretaker = role === "CARETAKER";
+  if (!isLandlord && !isCaretaker) {
+    return res.status(403).json({ error: "Only landlords or permitted caretakers can review payments" });
+  }
+
+  const decision = String(req.body.decision || "").toUpperCase();
+  if (!["APPROVE", "REJECT"].includes(decision)) {
+    return res.status(400).json({ error: "decision must be APPROVE or REJECT" });
+  }
+  const rejectionReason = String(req.body.rejectionReason || "").trim();
+  if (decision === "REJECT" && !rejectionReason) {
+    return res.status(400).json({ error: "A rejection reason is required" });
+  }
+
+  try {
+    const organization = await Organization.findById(req.user.organizationId);
+    if (!organization) return res.status(404).json({ error: "Organization not found" });
+    if (isCaretaker && organization.paymentConfig?.caretakerCanApprovePayments !== true) {
+      return res.status(403).json({ error: "Your organization has not enabled caretaker payment approvals" });
+    }
+
+    const session = await mongoose.startSession();
+    let updatedPaymentId;
+    try {
+      await session.withTransaction(async () => {
+        const payment = await Payment.findOne({
+          _id: req.params.id,
+          organizationId: req.user.organizationId
+        }).session(session);
+        if (!payment) {
+          const error = new Error("Payment not found");
+          error.status = 404;
+          throw error;
+        }
+        if (payment.status !== "PENDING_APPROVAL") {
+          const error = new Error("Only payments pending approval can be reviewed");
+          error.status = 409;
+          throw error;
+        }
+
+        const previousState = {
+          status: payment.status,
+          rejectionReason: payment.rejectionReason || null
+        };
+        if (decision === "APPROVE") {
+          payment.status = "completed";
+          payment.verifiedAt = new Date();
+          payment.rejectionReason = null;
+          payment.receiptVerificationHash = createReceiptVerificationHash(payment);
+          await addDepositPayment(payment.tenant, payment.items || [], session);
+        } else {
+          payment.status = "rejected";
+          payment.rejectionReason = rejectionReason;
+        }
+        await payment.save({ session });
+
+        const newState = {
+          status: payment.status,
+          rejectionReason: payment.rejectionReason || null
+        };
+        await AuditLog.create([{
+          actorId: req.user._id,
+          actorRole: req.user.role,
+          action: decision === "APPROVE" ? "PAYMENT_APPROVED" : "PAYMENT_REJECTED",
+          targetType: "Payment",
+          targetId: String(payment._id),
+          previousState,
+          newState,
+          ipAddress: req.ip
+        }], { session });
+        await Notification.create([{
+          userId: payment.tenant,
+          title: decision === "APPROVE" ? "Payment approved" : "Payment proof rejected",
+          body: decision === "APPROVE"
+            ? `Your payment for ${payment.month} was approved.`
+            : `Your payment proof for ${payment.month} was rejected: ${rejectionReason}`,
+          link: "/receipts"
+        }], { session });
+        updatedPaymentId = payment._id;
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    const payment = await Payment.findById(updatedPaymentId)
+      .populate("tenant property unit")
+      .lean();
+    return res.json({
+      payment,
+      message: decision === "APPROVE" ? "Payment approved successfully" : "Payment rejected successfully"
+    });
+  } catch (error) {
+    console.error("PATCH /api/payments/:id/review error:", error);
+    return res.status(error.status || (error.code === 11000 ? 409 : 500)).json({
+      error: error.status || error.code === 11000 ? error.message : "Payment review failed"
+    });
+  }
+});
+
+router.delete("/:id", authenticate, async (req, res) => {
+  if (!["ORG_OWNER", "LANDLORD", "ADMIN", "SUPER_ADMIN"].includes(String(req.user.role || "").toUpperCase())) {
+    return res.status(403).json({ error: "Only landlords can delete payments" });
+  }
+  try {
+    const payment = await Payment.findOne({
+      _id: req.params.id,
+      organizationId: req.user.organizationId
+    });
+    if (!payment) return res.status(404).json({ error: "Payment not found" });
+    if (["completed", "COMPLETED", "PENDING_APPROVAL"].includes(payment.status)) {
+      return res.status(409).json({ error: "Completed or pending-approval payments cannot be deleted" });
+    }
+    await payment.deleteOne();
+    return res.json({ message: "Payment deleted" });
+  } catch (error) {
+    console.error("DELETE /api/payments/:id error:", error);
+    return res.status(500).json({ error: "Could not delete payment" });
+  }
+});
+
+// 🧾 Get receipt by payment ID
+router.get("/receipt/:id", authenticate, async (req, res) => {
+  try {
+    const role = String(req.user.role || "").toUpperCase();
     const payment = await Payment.findById(req.params.id)
       .populate("tenant unit property");
 
     if (!payment) {
       return res.status(404).json({ error: "Receipt not found" });
     }
-    if (String(payment.tenant?._id || payment.tenant) !== String(req.user._id)) {
-      return res.status(403).json({ error: "Receipt outside tenant scope" });
+    if (["TENANT"].includes(role)) {
+      if (String(payment.tenant?._id || payment.tenant) !== String(req.user._id)) {
+        return res.status(403).json({ error: "Receipt outside tenant scope" });
+      }
+    } else if (["CARETAKER"].includes(role)) {
+      const property = await Property.findOne({
+        _id: payment.property?._id || payment.property,
+        caretaker: req.user._id
+      }).select("_id");
+      if (!property) return res.status(403).json({ error: "Receipt outside assigned properties" });
+    } else if (["ORG_OWNER", "LANDLORD", "ADMIN", "SUPER_ADMIN"].includes(role)) {
+      if (String(payment.organizationId) !== String(req.user.organizationId)) {
+        return res.status(403).json({ error: "Receipt outside your organization" });
+      }
+    } else {
+      return res.status(403).json({ error: "Unauthorized" });
     }
 
     const timestamp = payment.createdAt instanceof Date && !isNaN(payment.createdAt)
       ? payment.createdAt
       : new Date();
+    const organization = await Organization.findById(payment.organizationId)
+      .select("name paymentConfig")
+      .lean();
 
     res.json({
       receiptId: payment._id,
@@ -334,6 +604,8 @@ router.get("/receipt/:id", authenticate, requirePermission("receipt:read:self"),
       totalAmount: payment.totalAmount || payment.amount,
       property: payment.property?.name || "",
       unit: payment.unit?.number || "",
+      organizationName: organization?.name || "",
+      paymentConfig: organization?.paymentConfig || {},
       status: payment.status,
       mpesaReceiptNumber: payment.mpesaReceiptNumber || payment.receiptUrl || null,
       receiptVerificationHash: payment.receiptVerificationHash || null,

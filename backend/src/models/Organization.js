@@ -17,6 +17,17 @@ const organizationSchema = new mongoose.Schema({
   isVerified: { type: Boolean, default: false },
   verifiedAt: { type: Date, default: null },
   plan: { type: String, enum: ["FREE", "STARTER", "PRO", "ENTERPRISE"], default: "FREE" },
+  paymentConfig: {
+    channel: {
+      type: String,
+      enum: ["MPESA_PAYBILL", "MPESA_TILL", "MPESA_PHONE", "BANK_TRANSFER"],
+      default: "MPESA_PAYBILL"
+    },
+    accountNumber: { type: String, trim: true, default: "" },
+    accountName: { type: String, trim: true, default: "" },
+    kraPin: { type: String, trim: true, default: "" },
+    caretakerCanApprovePayments: { type: Boolean, default: false }
+  },
   settings: { type: mongoose.Schema.Types.Mixed, default: {} }
 }, { timestamps: true });
 

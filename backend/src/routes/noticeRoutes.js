@@ -5,6 +5,7 @@ import { authenticate } from "../middleware/auth.js";
 import Tenant from "../models/Tenant.js";
 import Property from "../models/Property.js";
 import User from "../models/User.js";
+import Notification from "../models/Notification.js";
 
 const router = express.Router();
 const getRoleLabel = role => ({
@@ -76,11 +77,33 @@ router.post("/", authenticate, async (req, res) => {
       .lean();
     const senderName = user.name || senderLabel;
     const senderRole = getRoleLabel(user.role);
+    let notificationWarning = null;
+    try {
+      const tenantFilter = notice.property
+        ? { propertyId: notice.property }
+        : { organizationId: user.organizationId };
+      const recipientIds = await Tenant.distinct("user", tenantFilter);
+      const uniqueRecipientIds = [...new Set(recipientIds.map(String))]
+        .filter(recipientId => recipientId !== String(user._id));
+      if (uniqueRecipientIds.length) {
+        await Notification.insertMany(uniqueRecipientIds.map(userId => ({
+          userId,
+          title: "New property notice",
+          body: content.trim(),
+          link: "/notices"
+        })));
+      }
+    } catch (notificationError) {
+      console.error("Create notice notifications error:", notificationError);
+      notificationWarning = "Notice sent, but resident notifications could not be created.";
+    }
+
     res.json({
       message: "Notice sent successfully!",
       notice: { ...(populatedNotice || notice.toObject()), senderId: populatedNotice?.senderId || user._id, senderName, senderRole },
       senderName,
-      senderRole
+      senderRole,
+      notificationWarning
     });
   } catch (error) {
     console.error("Create notice error:", error);
